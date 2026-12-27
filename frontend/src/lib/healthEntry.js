@@ -1,5 +1,6 @@
 // Übersetzt einen verstandenen Eintrag (Chat oder Satzerkennung) in das Format der Datenbank.
 import { buildSymptomPeriod, localCalendarDay } from './symptomPeriod.js'
+import { sideChange } from './healthCorrection.js'
 
 const localIso = (day, time) => {
   const at = new Date(`${day}T${time}`)
@@ -32,6 +33,7 @@ export function entryChange(row, requested, now = new Date()) {
   const patch = { details: { ...row.details } }
   if (change.title) patch.title = change.title
   if (change.intensity !== undefined) patch.intensity = change.intensity
+  if (change.side) Object.assign(patch, sideChange({ title: patch.title || row.title, details: patch.details }, change.side))
   if (change.notes) patch.details.notes = [row.details?.notes, change.notes].filter(Boolean).join('\n')
   if (row.kind === 'symptom' && (change.from_date || change.to_date || change.ongoing !== undefined)) {
     const old = row.details.period

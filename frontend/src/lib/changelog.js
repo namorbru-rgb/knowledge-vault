@@ -5,6 +5,16 @@
 export const changelog = [
   {
     date: '2026-12-27',
+    title: 'Gesundheit: Berichtigen in eigenen Worten',
+    changes: [
+      '«Es ist links, nicht rechts» berichtigt den bestehenden Vorfall samt verbundenen Einträgen',
+      'Unklares wird als Notiz gespeichert, nichts geht verloren',
+      'Die App sagt, warum die KI gerade nicht antwortet und ab wann sie wieder geht',
+      'Ist die Seite nicht bekannt, markiert die Körperfigur beide',
+    ],
+  },
+  {
+    date: '2026-12-27',
     title: 'Neues Wissen: Bilder, eine Suche, ein Plus',
     changes: [
       'Die App startet direkt mit deinem Wissen als Bilderwand',

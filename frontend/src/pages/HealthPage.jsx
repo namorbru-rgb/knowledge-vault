@@ -55,7 +55,7 @@ export default function HealthPage() {
     row, slot, taken: doses.some(d => d.resource_id === row.id && d.day === today && d.slot === slot),
   })))
   // Frühere Beschwerden bringen ihre Körperstelle mit; die übrigen erkennt der Satzleser.
-  const suggestions = [...visible.filter(r => r.kind === 'symptom').map(r => ({ title: r.title, body_region: r.details?.body_region, side: r.details?.side })),
+  const suggestions = [...visible.filter(r => r.kind === 'symptom' && !r.details?.as_note).map(r => ({ title: r.title, body_region: r.details?.body_region, side: r.details?.side })),
     ...symptomCatalog.filter(s => s !== 'Andere Beschwerde').map(title => ({ title, body_region: parseHealthSentence(title).entries[0]?.body_region }))]
     .filter((s, i, all) => all.findIndex(x => x.title === s.title) === i).slice(0, 8)
 
@@ -95,7 +95,7 @@ export default function HealthPage() {
         {persons.map(p => <button key={p.id} type="button" aria-pressed={personId === p.id} onClick={() => choosePerson(p.id)}
           className={`min-h-[44px] shrink-0 rounded-full border px-4 text-sm font-semibold ${personId === p.id ? 'border-blue-600 bg-blue-600 text-white' : 'border-line bg-surface'}`}>{p.name}</button>)}
       </section>
-      <HealthChat person={person} isSelf={isSelf} persons={persons} rows={rows} suggestions={suggestions} canDelete={canDelete}
+      <HealthChat person={person} isSelf={isSelf} persons={persons} rows={rows} suggestions={suggestions} canDelete={canDelete} canEdit={canEdit}
         casesOf={id => rows.filter(r => r.person_id === id && isOpenCase(r))} onPerson={choosePerson} reload={load} />
       {error && <p role="alert" className="hub-feedback-error">{error}</p>}
       {person.profile_owner_id !== userId && person.fh_kind !== 'care' && <p className="text-sm text-muted">Du siehst nur, was du selbst für {person.name} eingetragen hast oder was mit dir geteilt wurde.</p>}

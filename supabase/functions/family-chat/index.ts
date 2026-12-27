@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.117.3'
-import { buildPrompt, MODEL, readAnswer, readRequest } from './chat.mjs'
+import { buildPrompt, MODEL, readAnswer, readFailure, readLimit, readRequest } from './chat.mjs'
 
 // Gesundheits-Chat des Family Hub, bewusst getrennt vom Firmen-Atlas: keine Firmenwerkzeuge, kein Verlauf auf dem Server,
 // keine Inhalte im Protokoll. Alle Datenbankzugriffe laufen mit der Anmeldung der Person, nie mit dem Dienstschlüssel.
@@ -17,12 +17,20 @@ async function ask(messages: unknown[], explain = false) {
     body: JSON.stringify({ model: MODEL, max_tokens: 2500, temperature: 0, response_format: { type: 'json_object' }, provider: { data_collection: 'deny', zdr: true, allow_fallbacks: false }, messages }),
   })
   if (!response.ok) {
+    const reason = await response.text().catch(() => '')
     // Den Grund nur bei der Funktionskontrolle protokollieren, er könnte sonst Eingaben enthalten.
-    if (explain) console.error('family-chat check:', (await response.text()).slice(0, 300))
-    else await response.body?.cancel()
-    return { status: response.status, output: '' }
+    if (explain) console.error('family-chat check:', reason.slice(0, 300))
+    return { status: response.status, output: '', ...readFailure(response.status, reason) }
   }
-  return { status: 200, output: (await response.json())?.choices?.[0]?.message?.content ?? '' }
+  return { status: 200, stage: 'answer', resets: null, output: (await response.json())?.choices?.[0]?.message?.content ?? '' }
+}
+
+// Kostenlose Abfrage, ob das Limit des Schlüssels noch etwas zulässt. Gibt nur Ja/Nein und den Zeitpunkt heraus.
+let limit: { at: number; result: Promise<{ ready: boolean; resets: string | null } | null> } | null = null
+async function readStatus() {
+  const response = await fetch('https://openrouter.ai/api/v1/key', { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(8_000) }).catch(() => null)
+  if (!response?.ok) { await response?.body?.cancel(); return null }
+  return readLimit((await response.json())?.data)
 }
 
 // Funktionskontrolle mit einem erfundenen Satz, höchstens einmal je Minute. Berührt keine Daten.
@@ -31,10 +39,10 @@ async function selfTest() {
   if (!key) return { ok: false, stage: 'key' }
   const context = { persons: [{ id: 't', name: 'Test' }], person: 'Test', personId: 't', cases: [], entries: [], today: '2026-01-10' }
   const started = Date.now()
-  const { status, output } = await ask([{ role: 'system', content: buildPrompt(context) }, { role: 'user', content: 'Seit gestern Spannen im Rücken, der Unterrücken schmerzt ein bisschen und kein Fieber.' }], true)
-    .catch(() => ({ status: 0, output: '' }))
+  const { status, output, stage } = await ask([{ role: 'system', content: buildPrompt(context) }, { role: 'user', content: 'Seit gestern Spannen im Rücken, der Unterrücken schmerzt ein bisschen und kein Fieber.' }], true)
+    .catch(() => ({ status: 0, output: '', stage: 'provider_0' }))
   const answer = status === 200 ? readAnswer(output, context) : null
-  return { ok: answer?.create.length === 2, stage: status === 200 ? 'answer' : `provider_${status}`, ms: Date.now() - started, answer }
+  return { ok: answer?.create.length === 2, stage, ms: Date.now() - started, answer }
 }
 
 Deno.serve(async (req: Request) => {
@@ -43,6 +51,10 @@ Deno.serve(async (req: Request) => {
   if (origins.has(origin)) headers['Access-Control-Allow-Origin'] = origin
   const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers })
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers })
+  if (req.method === 'GET' && new URL(req.url).searchParams.has('status')) {
+    if (!limit || Date.now() - limit.at > 30_000) limit = { at: Date.now(), result: readStatus() }
+    return reply((await limit.result) ?? { ready: null, resets: null })
+  }
   if (req.method === 'GET') {
     if (!check || Date.now() - check.at > 60_000) check = { at: Date.now(), result: selfTest() }
     const result = await check.result
@@ -88,10 +100,13 @@ Deno.serve(async (req: Request) => {
     if (input.audio) messages.push({ role: 'user', content: [{ type: 'text', text: 'Aufnahme, meist Schweizerdeutsch oder Deutsch:' }, { type: 'input_audio', input_audio: { data: input.audio, format: 'wav' } }] })
 
     stage = 'provider'
-    const { status, output } = await ask(messages)
-    if (status !== 200) { stage = `provider_${status}`; throw new Error(stage) }
+    const result = await ask(messages)
+    if (result.status !== 200) {
+      console.error('family-chat:', result.stage)
+      return reply({ error: 'Request failed', stage: result.stage, resets: result.resets }, 502)
+    }
     stage = 'answer'
-    const answer = readAnswer(output, context)
+    const answer = readAnswer(result.output, context)
     if (!answer) throw new Error(stage)
     return reply(answer)
   } catch {

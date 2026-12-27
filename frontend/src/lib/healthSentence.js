@@ -3,6 +3,9 @@
 import { bodyRegions, findRegion } from './bodyRegions.js'
 import { localCalendarDay } from './symptomPeriod.js'
 
+// «nicht den rechten», «statt links»: welche Seite es gerade nicht ist.
+export const negatedSide = /\b(?:nicht|statt|anstatt|kein\w*)(?: (?:der|die|das|den|dem|am|an|im|in|beim|auf|mein\w*)){0,2} (link|recht)(?:s|e[nrsm]?)\b/g
+
 const sensations = [
   [/^(schmerz|schmerz\w*|weh)$/, 'Schmerzen'],
   [/^(verspann|spann|gespannt)/, 'Spannen'],
@@ -20,6 +23,11 @@ const sensations = [
   [/^(blutet|bluten|blutung|geblutet)/, 'Blutung'],
   [/^(ausschlag|hautausschlag)/, 'Ausschlag'],
   [/^(wund|wunde)$/, 'Wunde'],
+  [/^(gebrochen|bruch|brüche|knochenbruch)$/, 'Bruch'],
+  [/^verstauch/, 'Verstauchung'],
+  [/^(prellung|geprellt)/, 'Prellung'],
+  [/^(verbrannt|verbrennung)/, 'Verbrennung'],
+  [/^entzünd/, 'Entzündung'],
 ]
 // Beschwerden, die ohne Körperstelle vollständig sind.
 const complaints = [
@@ -121,6 +129,7 @@ export function parseHealthSentence(input, { now = new Date(), persons = [] } = 
   const personId = findPerson(said, persons)
   let text = ` ${fold(said).replace(/\s+/g, ' ')} `
     .replace(/(ich )?weiss (es )?nicht|keine ahnung/g, ' ')
+    .replace(negatedSide, ' ')
     .replace(/unter(?:er|en|em|e) rücken/g, 'unterrücken')
     .replace(/schlecht (?:geschlafen|schlafen)|schl(?:afe|äft) schlecht|nicht (?:gut )?geschlafen/g, 'schlafprobleme')
     .replace(/(?:mir|ihm|ihr) (?:ist|war) (§?\w+ )?schlecht/g, '$1 übel')
@@ -177,10 +186,16 @@ export function parseHealthSentence(input, { now = new Date(), persons = [] } = 
     }
     const whole = complaints.find(([p]) => p.test(word))
     if (whole) return setSensation(whole[1], index, true)
-    const compound = word.match(/^(.+?)(?:en|n|s)?(?:schmerz(?:en)?|weh)$/)
+    const compound = word.match(/^(.+)(?:schmerz(?:en)?|weh)$/)
     if (compound && findRegion(compound[1])) {
       if (!current || current.region || current.sensation || current.closed) fresh()
       setRegion(findRegion(compound[1])); return setSensation('Schmerzen', index)
+    }
+    const fracture = word.match(/^(.+)(?:bruch|brüche)$/)
+    const broken = fracture && findRegion(fracture[1])
+    if (broken) {
+      if (!current || current.region || current.sensation || current.closed) fresh()
+      setRegion(broken); return setSensation('Bruch', index)
     }
     const feel = sensations.find(([p]) => p.test(word))
     if (feel) return setSensation(feel[1], index)

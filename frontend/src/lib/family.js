@@ -20,8 +20,12 @@ export const family = {
     try { return await save(intensity) } catch (error) {
       // Ohne die Migration health_care_profiles verlangt die Datenbank eine Stärke und kennt 'note' nicht.
       if (!error.message.includes('Ungültiger Gesundheitseintrag')) throw error
-      if (kind === 'note') throw new Error('Das habe ich noch nicht verstanden. Nenn kurz die Beschwerde und die Körperstelle.', { cause: error })
-      if (kind !== 'symptom' || intensity !== null) throw error
+      if (!['symptom', 'note'].includes(kind) || intensity !== null) throw error
+      if (kind === 'note') {
+        const day = localDay(new Date(occurred_at))
+        kind = 'symptom'
+        details = { ...details, as_note: true, period: { from_date: day, to_date: day, from_time: null, to_time: null, precision: 'day', ongoing: false } }
+      }
       const id = await save(0)
       try { await result(sb.from('fh_resources').update({ intensity: null }).eq('id', id).select().single()) }
       catch (failed) { await sb.from('fh_resources').delete().eq('id', id); throw failed }
@@ -30,8 +34,16 @@ export const family = {
   },
   healthChat: async body => {
     const { data, error } = await sb.functions.invoke('family-chat', { body })
-    if (error || !data) throw new Error('Atlas ist gerade nicht erreichbar.')
+    if (error || !data) {
+      const problem = await error?.context?.json?.().catch(() => null)
+      throw Object.assign(new Error('Die KI antwortet gerade nicht.'), { limit: problem?.stage === 'provider_limit', resets: problem?.resets || null })
+    }
     return data
+  },
+  // Ist die KI bereit? null, wenn sich das nicht feststellen lässt.
+  healthChatStatus: async () => {
+    const { data } = await sb.functions.invoke('family-chat?status=1', { method: 'GET' })
+    return typeof data?.ready === 'boolean' ? data : null
   },
   addPerson: async (name, kind) => {
     try { return await result(sb.from('kv_persons').insert({ user_id: await uid(), name, fh_kind: kind }).select().single()) } catch (error) {
