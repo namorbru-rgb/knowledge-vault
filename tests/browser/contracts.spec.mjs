@@ -23,7 +23,7 @@ test('add, share, finish and delete a contract; its deadline is in the calendar'
   await page.getByRole('link', { name: /Verträge & Fristen/ }).click()
   await expect(page.getByText('Noch nichts erfasst.', { exact: false })).toBeVisible()
 
-  const soon = new Date(); soon.setDate(soon.getDate() + 5)
+  const soon = new Date(); soon.setDate(soon.getDate() + 7)
   const day = [soon.getFullYear(), String(soon.getMonth() + 1).padStart(2, '0'), String(soon.getDate()).padStart(2, '0')].join('-')
   await page.getByRole('button', { name: 'Eintrag hinzufügen' }).click()
   await page.getByLabel('Was?').fill('Hausrat')
@@ -39,13 +39,23 @@ test('add, share, finish and delete a contract; its deadline is in the calendar'
   expect(grants).toEqual([{ resource_id: 'r1', recipient_id: other, permission: 'edit' }])
 
   const card = page.getByRole('article', { name: 'Hausrat' })
-  await expect(card).toContainText('in 5 Tagen')
+  await expect(card).toContainText('in 7 Tagen')
   await expect(page.getByLabel('Laufende Kosten')).toContainText('100.00 im Monat')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   await page.screenshot({ path: 'test-results/mobile-contracts.png', fullPage: true, animations: 'disabled' })
   await card.getByRole('button', { name: 'Ändern' }).click()
   await page.screenshot({ path: 'test-results/mobile-contracts-form.png', fullPage: true, animations: 'disabled' })
   await page.getByRole('button', { name: 'Abbrechen' }).click()
+
+  // A tapped notification opens this address and must lead to the deadline.
+  await page.goto('/knowledge-vault/?open=health')
+  await page.getByRole('link', { name: 'Frist: Hausrat, in 7 Tagen' }).click()
+  await expect(card).toBeVisible()
+  await nav.getByRole('link', { name: 'Gesundheit' }).click()
+  await expect(page.getByRole('heading', { name: 'Gesundheit', exact: true })).toBeVisible()
+  await expect(page.getByText('Frist: Hausrat')).toHaveCount(0)
+  await nav.getByRole('link', { name: 'Mehr' }).click()
+  await page.getByRole('link', { name: /Verträge & Fristen/ }).click()
 
   await nav.getByRole('link', { name: 'Kalender' }).click()
   await expect(page.getByText('Frist: Hausrat')).toBeVisible()

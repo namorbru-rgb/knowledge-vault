@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { setup } from './helpers/database.mjs'
-import { byDeadline, deadlineText, nextDeadline, parseAmount, yearlyCost } from '../frontend/src/lib/contracts.js'
+import { byDeadline, deadlineText, nextDeadline, parseAmount, remindedContracts, yearlyCost } from '../frontend/src/lib/contracts.js'
 
 const A='00000000-0000-4000-8000-000000000001', B='00000000-0000-4000-8000-000000000002', C='00000000-0000-4000-8000-000000000003', P='00000000-0000-4000-8000-000000000011'
 const migration = name => readFile(new URL(`../supabase/migrations/${name}`, import.meta.url), 'utf8')
@@ -21,10 +21,17 @@ test('a finished deadline moves on by its interval, past today and to the end of
   assert.equal(nextDeadline('2027-01-31', 'monthly', '2027-01-31'), '2027-02-28')
   assert.equal(nextDeadline('2024-02-29', 'yearly', '2027-03-01'), '2028-02-29')
   assert.equal(nextDeadline('2026-11-30', 'quarterly', '2026-11-20'), '2027-02-28')
+  assert.equal(nextDeadline('2027-02-28', 'monthly', '2027-02-28', 31), '2027-03-31', 'returns to the original day')
+  assert.equal(nextDeadline('2027-02-28', 'yearly', '2027-02-28', 29), '2028-02-29')
   assert.equal(nextDeadline('2027-01-31', 'once', '2027-01-31'), null)
   assert.deepEqual(['2027-01-01', '2027-01-02', '2027-01-08', '2026-12-31', '2026-12-29'].map(d => deadlineText(d, '2027-01-01')),
     ['heute', 'morgen', 'in 7 Tagen', 'seit gestern überfällig', 'seit 3 Tagen überfällig'])
   assert.deepEqual([{ title: 'c' }, { title: 'b', expires_on: '2027-02-01' }, { title: 'a' }].sort(byDeadline).map(r => r.title), ['b', 'a', 'c'])
+})
+test('after a reminder only the contracts it was about are shown', () => {
+  const row = (title, expires_on, details = {}, kind = 'contract') => ({ title, expires_on, details, kind })
+  assert.deepEqual(remindedContracts([row('week', '2027-01-08'), row('month', '2027-01-31'), row('later', '2027-01-15'), row('tomorrow', '2027-01-02'),
+    row('muted', '2027-01-08', { notify: false }), row('none', null), row('file', '2027-01-08', {}, 'document')], '2027-01-01').map(r => r.title), ['tomorrow', 'week', 'month'])
 })
 test('contracts: private until shared, checked details, reminders 30, 7 and 1 day ahead', async () => {
   const db = await setup()

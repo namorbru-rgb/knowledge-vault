@@ -20,15 +20,18 @@ export function yearlyCost(rows) {
   return rows.reduce((sum, { details }) => sum + (months[details?.interval] ? (Number(details.amount) || 0) * 12 / months[details.interval] : 0), 0)
 }
 
-/** Nächste Frist nach dem Rhythmus. Der 31. bleibt am Monatsende statt in den Folgemonat zu rutschen. */
-export function nextDeadline(day, interval, today) {
+/**
+ * Nächste Frist nach dem Rhythmus. Der 31. bleibt am Monatsende statt in den Folgemonat zu rutschen.
+ * dayOfMonth ist der ursprüngliche Tag, damit aus dem 31. nach dem Februar nicht für immer der 28. wird.
+ */
+export function nextDeadline(day, interval, today, dayOfMonth) {
   const step = months[interval]
   if (!day || !step) return null
   const [y, m, d] = day.split('-').map(Number)
   for (let n = 1; ; n++) {
     const index = y * 12 + m - 1 + n * step, year = Math.floor(index / 12), month = index % 12
     const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
-    const next = `${year}-${String(month + 1).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`
+    const next = `${year}-${String(month + 1).padStart(2, '0')}-${String(Math.min(dayOfMonth || d, last)).padStart(2, '0')}`
     if (next > today) return next
   }
 }
@@ -38,5 +41,9 @@ export function deadlineText(day, today) {
   if (n < 0) return n === -1 ? 'seit gestern überfällig' : `seit ${-n} Tagen überfällig`
   return n === 0 ? 'heute' : n === 1 ? 'morgen' : `in ${n} Tagen`
 }
+/** Verträge, an die heute oder gestern erinnert wurde (30, 7 und 1 Tag vorher). */
+export const remindedContracts = (rows, today) => rows
+  .filter(r => r.kind === 'contract' && r.expires_on && r.details?.notify !== false && [30, 29, 7, 6, 1, 0].includes(daysUntil(r.expires_on, today)))
+  .sort(byDeadline)
 /** Mit Frist zuerst, die nächste oben; danach alphabetisch. */
 export const byDeadline = (a, b) => (a.expires_on || '9999').localeCompare(b.expires_on || '9999') || a.title.localeCompare(b.title)

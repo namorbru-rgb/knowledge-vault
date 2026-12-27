@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { family, symptomCatalog, localDay } from '../lib/family'
 import { parseHealthSentence } from '../lib/healthSentence'
 import { healthOverview, isOpenCase } from '../lib/healthOverview'
+import { deadlineText, remindedContracts } from '../lib/contracts'
 import HealthChat from '../components/health/HealthChat'
 import PersonOverview from '../components/health/PersonOverview'
 import DetailedEntry, { detailedModes } from '../components/health/DetailedEntry'
@@ -10,6 +11,7 @@ import PushSettings from '../components/PushSettings'
 
 export default function HealthPage() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const fromReminder = useLocation().state?.reminder === true
   const action = searchParams.get('action')
   // «Beschwerde erfassen» führt zum Chat oben, nicht ins Formular.
   const [mode, setMode] = useState(detailedModes.includes(action) ? action : 'symptom')
@@ -27,7 +29,7 @@ export default function HealthPage() {
       family.grants(), family.doses(), family.refs(), family.userId(),
     ])
     // Verträge haben ihre eigene Seite und gehören nicht in die Gesundheit.
-    setData({ rows: rows.filter(r => r.kind !== 'contract'), persons, members, grants, doses, refs, userId })
+    setData({ rows: rows.filter(r => r.kind !== 'contract'), persons, members, grants, doses, refs, userId, deadlines: remindedContracts(rows, localDay()) })
     setPersonId(current => (persons.some(p => p.id === current) ? current
       : persons.find(p => p.profile_owner_id === userId && p.fh_kind === 'self')?.id || persons[0]?.id || ''))
   }
@@ -86,6 +88,8 @@ export default function HealthPage() {
 
   if (loading) return <div className="hub-page"><h1 className="text-2xl font-bold">Gesundheit</h1><p className="text-muted">Lade Familienprofile…</p></div>
   return <div className="hub-page space-y-5">
+    {/* Mitteilungen nennen aus Datenschutz keinen Inhalt und öffnen immer diese Seite. */}
+    {fromReminder && data.deadlines?.map(row => <Link key={row.id} to="/vertraege" className="hub-card block font-semibold">Frist: {row.title}, {deadlineText(row.expires_on, localDay())}</Link>)}
     <h1 className="text-2xl font-bold">Gesundheit</h1>
     {!persons.length ? <div className="hub-card space-y-3">
       <h2 className="font-semibold">Noch kein Gesundheitsprofil vorhanden</h2>

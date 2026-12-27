@@ -57,10 +57,13 @@ export default function ContractsPage() {
     event.preventDefault()
     run(async () => {
       const before = rows.find(r => r.id === form.id)
+      const deadline = form.deadline || null
       const patch = {
-        title: form.title.trim(), expires_on: form.deadline || null,
+        title: form.title.trim(), expires_on: deadline,
         details: { ...before?.details, category: form.category, provider: form.provider.trim(), number: form.number.trim(),
-          amount: parseAmount(form.amount), interval: form.interval, notes: form.notes.trim() },
+          amount: parseAmount(form.amount), interval: form.interval, notes: form.notes.trim(),
+          // Ursprünglicher Tag im Monat; ein neu gewähltes Datum setzt ihn neu.
+          day_of_month: deadline && (before?.expires_on === deadline && before.details.day_of_month || Number(deadline.slice(8))) },
       }
       const row = before ? await family.update(before.id, patch) : await family.create({ ...patch, kind: 'contract', person_id: personId })
       // Der Eintrag ist gespeichert; ein zweites Absenden soll ihn ändern statt verdoppeln.
@@ -75,7 +78,7 @@ export default function ContractsPage() {
     }, 'Gespeichert.')
   }
   function finish(row) {
-    const next = nextDeadline(row.expires_on, row.details.interval, today)
+    const next = nextDeadline(row.expires_on, row.details.interval, today, row.details.day_of_month)
     run(async () => { await family.update(row.id, { expires_on: next }) }, next ? `Erledigt. Nächste Frist: ${date(next)}.` : 'Erledigt.')
   }
   function remove(row) {
