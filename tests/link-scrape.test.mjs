@@ -21,5 +21,7 @@ test('link worker recognises login pages by address or title', () => {
   assert.equal(isLoginPage('https://www.facebook.com/login/?next=x', ''), true)
   assert.equal(isLoginPage('https://www.facebook.com/share/1', 'Войдите на Facebook'), true)
   assert.equal(isLoginPage('https://www.facebook.com/share/1', 'Log in to Facebook'), true)
+  assert.equal(isLoginPage('https://www.facebook.com/share/1', 'Facebook – log in or sign up'), true)
+  assert.equal(isLoginPage('https://example.com/docs', 'Sign in with Google integration guide'), false)
   assert.equal(isLoginPage('https://example.com/loginhilfe', 'Anmeldung zum Kochkurs'), false)
 })

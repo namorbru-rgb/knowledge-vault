@@ -4,7 +4,7 @@
 // Seitennamen, die nichts über den Inhalt sagen.
 const GENERIC_TITLE = /^(facebook|instagram|tiktok|youtube)$/i;
 // Anmeldeseiten statt des Inhalts, auch wenn sie mit Status 200 kommen.
-const LOGIN_TITLE = /^(log ?in|sign ?in|anmelden)\b|^войдите|(log in|log into|anmelden).*facebook|^facebook\W+(log ?in|anmelden)/i;
+const LOGIN_TITLE = /^(log ?in|sign ?in|anmelden|войдите)( on| to| into| bei| на)?( facebook| instagram)?$|^(log in or sign up|log into facebook)|^(facebook|instagram)\W+(log ?in|anmelden)/i;
 const LOGIN_PATH = /^\/(login|checkpoint|accounts\/login)(\/|\.php|$)/i;
 
 const SKIPPED = new Set(['script', 'style', 'nav', 'footer', 'header', 'aside']);
