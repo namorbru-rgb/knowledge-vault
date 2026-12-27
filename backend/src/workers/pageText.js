@@ -10,7 +10,7 @@ const LOGIN_PATH = /^\/(login|checkpoint|accounts\/login)(\/|\.php|$)/i;
 const SKIPPED = new Set(['script', 'style', 'nav', 'footer', 'header', 'aside']);
 
 // «85 Tsd. Aufrufe · 60 Reaktionen | Titel\nweiterer Text» wird zu «Titel».
-const COUNTERS = /^[^|\n]*(aufrufe|views|reaktionen|reactions|просмотр|реакц)[^|\n]*\|\s*/i;
+const COUNTERS = /^\s*\d[^|\n]*(aufrufe|views|reaktionen|reactions|просмотр|реакц)[^|\n]*\|\s*/i;
 function cleanTitle(raw) {
   const line = raw.replace(COUNTERS, '').split('\n').map(part => part.trim()).find(Boolean) || '';
   return line.length > 120 ? line.slice(0, 119).trimEnd() + '…' : line;
