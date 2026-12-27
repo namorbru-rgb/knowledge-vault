@@ -34,4 +34,5 @@ test('transcript messages explain the real state', () => {
   assert.match(transcriptMessage({ transcript_status:'pending', transcript_error:'downloader_failed: ERROR: Cannot parse data' }), /nicht geladen/)
   assert.match(transcriptMessage({ transcript_status:'pending', transcript_error:'authentication_required: x' }), /Anmeldung/)
   assert.match(transcriptMessage({ transcript_status:'pending' }), /wartet/)
+  assert.match(transcriptMessage({ transcript_status:'processing', transcript_error:'downloader_failed' }), /in Verarbeitung/)
 })

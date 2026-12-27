@@ -8,7 +8,9 @@ const reasons = [
 ]
 export function transcriptMessage(video) {
   if (video.transcript_status === 'done') return ''
+  // Beim neuen Versuch bleibt der alte Fehler gespeichert; der laufende Stand zählt.
+  if (video.transcript_status === 'processing') return 'Transkript ist in Verarbeitung.'
   if (video.transcript_error) return reasons.find(([pattern]) => pattern.test(video.transcript_error))?.[1] || 'Kein Transkript: Die Verarbeitung ist fehlgeschlagen.'
-  return video.transcript_status === 'processing' ? 'Transkript ist in Verarbeitung.' : 'Noch kein Transkript. Das Video wartet auf die Verarbeitung.'
+  return 'Noch kein Transkript. Das Video wartet auf die Verarbeitung.'
 }
 export const transcriptLabel = status => ({ done: 'Transkribiert', processing: 'In Verarbeitung' })[status] || 'Ohne Transkript'
