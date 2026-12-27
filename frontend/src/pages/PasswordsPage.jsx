@@ -6,7 +6,7 @@ import { appLink, openApp } from '../lib/onepassword'
 
 const steps = [
   { title: 'Familie einladen', text: <>In 1Password oben links auf das Familienbild tippen, dann <strong>Accounts verwalten</strong>, euer Konto, <strong>Personen</strong> und einladen. Ist das neue Konto eingerichtet, bestätigst du es an derselben Stelle.</> },
-  { title: 'Bisherige Passwörter übernehmen', text: <>In der Apple-App <strong>Passwörter</strong> alles als Datei exportieren und das ZIP in «Dateien» antippen. Danach in 1Password auf das <strong>Plus</strong>, Daten übernehmen, <strong>Safari</strong> und die CSV-Datei wählen. Zum Schluss ZIP und CSV löschen, auch unter «Zuletzt gelöscht», denn darin sind alle Passwörter lesbar.</> },
+  { title: 'Bisherige Passwörter übernehmen', text: <>In den iPhone-<strong>Einstellungen</strong> auf Apps, <strong>Safari</strong> und Exportieren tippen, nur Passwörter auswählen und in Downloads sichern. Das ZIP in der App «Dateien» antippen. Danach in 1Password auf das <strong>Plus</strong>, Daten übernehmen, <strong>Safari</strong> und die CSV-Datei wählen. Zum Schluss ZIP und CSV löschen, auch unter «Zuletzt gelöscht», denn darin sind alle Passwörter lesbar.</> },
   { title: 'Gemeinsame Einträge teilen', text: <>Was ihr beide braucht, in den <strong>gemeinsamen Tresor</strong> der Familie verschieben. Der private Tresor bleibt privat: was darin liegt, sieht nur, wem es gehört.</> },
 ]
 
