@@ -1,0 +1,97 @@
+import { createClient } from 'npm:@supabase/supabase-js@2.117.3'
+import { buildPrompt, MODEL, readAnswer, readRequest } from './chat.mjs'
+
+// Gesundheits-Chat des Family Hub, bewusst getrennt vom Firmen-Atlas: keine Firmenwerkzeuge, kein Verlauf auf dem Server,
+// keine Inhalte im Protokoll. Alle Datenbankzugriffe laufen mit der Anmeldung der Person, nie mit dem Dienstschlüssel.
+const url = Deno.env.get('SUPABASE_URL')!
+const key = (Deno.env.get('ORCHESTER_OPENROUTER_KEY') || Deno.env.get('OPENROUTER_API_KEY') || '').trim()
+const origins = new Set(['https://namorbru-rgb.github.io', 'http://localhost:5173', 'http://127.0.0.1:5173'])
+const quota = new Map<string, { count: number; start: number }>()
+const LIMIT = 60
+
+async function ask(messages: unknown[]) {
+  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST', signal: AbortSignal.timeout(40_000),
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+    // Nur Anbieter ohne Speicherung und ohne Training mit den Daten.
+    body: JSON.stringify({ model: MODEL, max_tokens: 2500, temperature: 0, response_format: { type: 'json_object' }, provider: { data_collection: 'deny', zdr: true, allow_fallbacks: false }, messages }),
+  })
+  if (!response.ok) { await response.body?.cancel(); return { status: response.status, output: '' } }
+  return { status: 200, output: (await response.json())?.choices?.[0]?.message?.content ?? '' }
+}
+
+// Funktionskontrolle mit einem erfundenen Satz, höchstens einmal je Minute. Berührt keine Daten.
+let check: { at: number; result: Promise<Record<string, unknown>> } | null = null
+async function selfTest() {
+  if (!key) return { ok: false, stage: 'key' }
+  const context = { persons: [{ id: 't', name: 'Test' }], person: 'Test', personId: 't', cases: [], entries: [], today: '2026-01-10' }
+  const started = Date.now()
+  const { status, output } = await ask([{ role: 'system', content: buildPrompt(context) }, { role: 'user', content: 'Seit gestern Spannen im Rücken, der Unterrücken schmerzt ein bisschen und kein Fieber.' }])
+    .catch(() => ({ status: 0, output: '' }))
+  const answer = status === 200 ? readAnswer(output, context) : null
+  return { ok: answer?.create.length === 2, stage: status === 200 ? 'answer' : `provider_${status}`, ms: Date.now() - started, answer }
+}
+
+Deno.serve(async (req: Request) => {
+  const origin = req.headers.get('origin') || ''
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Vary: 'Origin', 'Access-Control-Allow-Headers': 'authorization,apikey,content-type,x-client-info', 'Access-Control-Allow-Methods': 'POST,OPTIONS' }
+  if (origins.has(origin)) headers['Access-Control-Allow-Origin'] = origin
+  const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers })
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers })
+  if (req.method === 'GET') {
+    if (!check || Date.now() - check.at > 60_000) check = { at: Date.now(), result: selfTest() }
+    const result = await check.result
+    return reply(result, result.ok ? 200 : 503)
+  }
+  if (req.method !== 'POST') return reply({ error: 'Method not allowed' }, 405)
+  let stage = 'request'
+  try {
+    const bearer = req.headers.get('authorization') || '', apikey = req.headers.get('apikey') || ''
+    if (!bearer.startsWith('Bearer ') || !apikey) return reply({ error: 'Personal session required' }, 401)
+    const db = createClient(url, apikey, { global: { headers: { Authorization: bearer } }, auth: { persistSession: false, autoRefreshToken: false } })
+    stage = 'session'
+    const { data: { user } } = await db.auth.getUser(bearer.slice(7))
+    if (!user) return reply({ error: 'Personal session required' }, 401)
+    const [live, members, profiles] = await Promise.all([
+      db.rpc('fh_session_active'), db.from('fh_members').select('user_id').eq('user_id', user.id).limit(1), db.rpc('fh_selectable_profiles'),
+    ])
+    if (!live.data) return reply({ error: 'Session revoked' }, 401)
+    if (!members.data?.length || !profiles.data?.length) return reply({ error: 'Family members only' }, 403)
+
+    stage = 'input'
+    if (Number(req.headers.get('content-length') || 0) > 5_000_000) return reply({ error: 'Request too large' }, 413)
+    const input = readRequest(await req.json().catch(() => null))
+    if (!input) return reply({ error: 'Message required' }, 400)
+    const persons = profiles.data as Array<{ id: string; name: string }>
+    const person = persons.find(p => p.id === input.personId)
+    if (!person) return reply({ error: 'Unknown profile' }, 400)
+    if (!key) return reply({ error: 'Chat unavailable', stage: 'key' }, 503)
+
+    const now = Date.now()
+    for (const [id, value] of quota) if (now - value.start > 3600_000) quota.delete(id)
+    const used = quota.get(user.id) || { count: 0, start: now }
+    if (used.count >= LIMIT) return reply({ error: 'Try later' }, 429)
+    used.count++; quota.set(user.id, used)
+
+    stage = 'context'
+    // Das Modell erhält nur Namen und Titel offener Vorfälle, keine früheren Einträge.
+    const { data: rows } = await db.from('fh_resources').select('id,title,person_id,details').eq('kind', 'case').in('person_id', persons.map(p => p.id)).order('occurred_at', { ascending: false }).limit(30)
+    const cases = (rows || []).filter(r => r.details?.status !== 'closed')
+    const today = input.today || new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich' }).format(new Date())
+    const context = { persons, person: person.name, personId: person.id, cases, entries: input.entries, today }
+    const messages: Array<Record<string, unknown>> = [{ role: 'system', content: buildPrompt(context) }, ...input.messages]
+    if (input.audio) messages.push({ role: 'user', content: [{ type: 'text', text: 'Aufnahme, meist Schweizerdeutsch oder Deutsch:' }, { type: 'input_audio', input_audio: { data: input.audio, format: 'wav' } }] })
+
+    stage = 'provider'
+    const { status, output } = await ask(messages)
+    if (status !== 200) { stage = `provider_${status}`; throw new Error(stage) }
+    stage = 'answer'
+    const answer = readAnswer(output, context)
+    if (!answer) throw new Error(stage)
+    return reply(answer)
+  } catch {
+    // Nur die Stufe, nie den Inhalt.
+    console.error('family-chat:', stage)
+    return reply({ error: 'Request failed', stage }, 502)
+  }
+})

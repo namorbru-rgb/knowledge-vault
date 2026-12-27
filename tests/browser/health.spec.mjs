@@ -1,0 +1,119 @@
+import { test, expect } from '@playwright/test'
+const me='00000000-0000-4000-8000-000000000001', self='00000000-0000-4000-8000-000000000011', care='00000000-0000-4000-8000-000000000012'
+const user={ id:me,aud:'authenticated',role:'authenticated',email:'synthetic@example.invalid',app_metadata:{},user_metadata:{},created_at:new Date().toISOString() }
+const b64=value=>Buffer.from(JSON.stringify(value)).toString('base64url')
+const jwt=`${b64({alg:'HS256',typ:'JWT'})}.${b64({sub:me,exp:Math.floor(Date.now()/1000)+3600,aud:'authenticated',role:'authenticated'})}.synthetic`
+const day=offset=>{ const d=new Date(); d.setDate(d.getDate()+offset); d.setHours(9,0,0,0); return d.toISOString() }
+const isoDay=offset=>{ const d=new Date(day(offset)); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` }
+
+async function open(page, rows, chat = null) {
+  let next=1
+  await page.route('https://**/*', async route => {
+    const request=route.request(), url=new URL(request.url()), path=url.pathname, method=request.method()
+    if (!url.hostname.endsWith('.supabase.co')) return route.abort()
+    let data=[]
+    if (path==='/auth/v1/token') data={access_token:jwt,token_type:'bearer',expires_in:3600,refresh_token:'synthetic',user}
+    else if (path==='/auth/v1/user') data=user
+    else if (path==='/functions/v1/family-chat') {
+      if (!chat) return route.fulfill({status:502,contentType:'application/json',body:'{}',headers:{'access-control-allow-origin':'*'}})
+      data=chat(request.postDataJSON())
+    }
+    else if (path==='/rest/v1/fh_members') data=[{family_id:'f',user_id:me,display_name:'Test A',role:'admin'}]
+    else if (path==='/rest/v1/rpc/fh_selectable_profiles') data=[{id:self,profile_owner_id:me,name:'Anna',fh_kind:'self'},{id:care,profile_owner_id:me,name:'Berta',fh_kind:'care'}]
+    else if (path==='/rest/v1/rpc/fh_create_for_person') {
+      const b=request.postDataJSON(); data=`new${next++}`
+      rows.push({id:data,person_id:b.p_person,owner_id:me,kind:b.p_kind,title:b.p_title,occurred_at:b.p_at,intensity:b.p_intensity,details:{...b.p_details,entered_by:me},created_at:new Date().toISOString()})
+    }
+    else if (path==='/rest/v1/fh_resources') {
+      const id=url.searchParams.get('id')?.slice(3), row=rows.find(r=>r.id===id)
+      if (method==='PATCH') data=Object.assign(row,request.postDataJSON())
+      else if (method==='DELETE') rows.splice(rows.indexOf(row),1)
+      else data=rows
+    }
+    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)})
+  })
+  await page.goto('/knowledge-vault/')
+  await page.getByLabel('E-Mail',{exact:true}).fill('synthetic@example.invalid')
+  await page.getByLabel('Passwort',{exact:true}).fill('synthetic-password')
+  await page.getByRole('button',{name:'Anmelden',exact:true}).click()
+  await page.getByRole('navigation',{name:'Hauptnavigation'}).getByRole('link',{name:'Gesundheit'}).click()
+}
+const row=(id,person_id,kind,title,occurred_at,details={})=>({id,person_id,owner_id:me,kind,title,occurred_at,intensity:null,details,created_at:occurred_at})
+
+test('chat records at once, links to the open case, corrects and undoes', async ({ page }) => {
+  const rows=[row('case',self,'case','Testunfall',day(-20),{body_region:'Fuss',status:'active'})], asked=[]
+  await open(page,rows,body=>{
+    asked.push(body)
+    const entry={kind:'symptom',side:null,intensity:null,to_date:null,ongoing:true,time:null,notes:'',case_id:null}
+    return asked.length===1
+      ? {heard:'',reply:'Welche Seite ist es beim Rücken?',personId:self,change:[],create:[
+        {...entry,title:'Spannen im Rücken',body_region:'Rücken',from_date:isoDay(-1)},
+        {...entry,title:'Stechen an der Ferse',body_region:'Ferse',from_date:isoDay(0),intensity:2}]}
+      : {heard:'',reply:'Ist angepasst.',personId:self,create:[],change:[{nr:1,title:'Spannen im Rücken (links)'}]}
+  })
+  const field=page.getByRole('textbox',{name:'Wie geht es dir?'}), log=page.getByRole('log')
+  await field.fill('Seit gestern Spannen im Rücken und die Ferse sticht')
+  await page.getByRole('button',{name:'Senden'}).click()
+  await expect(log).toContainText('Welche Seite ist es beim Rücken?')
+  const saved=()=>rows.filter(r=>r.kind==='symptom').map(r=>[r.title,r.intensity,r.details.case_id])
+  expect(saved()).toEqual([['Spannen im Rücken',null,null],['Stechen an der Ferse',2,'case']])
+  expect(rows[1].details.period).toMatchObject({from_date:isoDay(-1),ongoing:true})
+  await log.getByRole('group',{name:'Stärke von Spannen im Rücken'}).getByRole('button',{name:'Stark'}).click()
+  await field.fill('Links')
+  await page.getByRole('button',{name:'Senden'}).click()
+  await expect(log).toContainText('Spannen im Rücken (links)')
+  expect(asked[1].entries).toEqual([{nr:1,title:'Spannen im Rücken',person:'Anna'},{nr:2,title:'Stechen an der Ferse',person:'Anna'}])
+  expect(asked[1].messages).toHaveLength(3)
+  expect(saved()[0]).toEqual(['Spannen im Rücken (links)',8,null])
+  await page.screenshot({path:'test-results/health-chat.png'})
+  await log.getByRole('button',{name:'Stechen an der Ferse rückgängig machen'}).click()
+  await expect(log).not.toContainText('Stechen an der Ferse')
+  expect(rows).toHaveLength(2)
+})
+
+test('without the chat service sentences are still understood and saved', async ({ page }) => {
+  const rows=[]
+  await open(page,rows)
+  await page.getByRole('textbox',{name:'Wie geht es dir?'}).fill('Berta hat seit gestern Husten')
+  await page.getByRole('button',{name:'Senden'}).click()
+  await expect(page.getByRole('log')).toContainText('Atlas ist gerade nicht erreichbar')
+  await expect(page.getByRole('region',{name:'So geht es Berta'})).toContainText('Husten')
+  expect(rows.map(r=>[r.person_id,r.title])).toEqual([[care,'Husten']])
+})
+
+test('one tap records a common complaint', async ({ page }) => {
+  const rows=[]
+  await open(page,rows)
+  await page.getByRole('button',{name:'Kopfschmerzen',exact:true}).click()
+  await expect(page.getByRole('log')).toContainText('Ist eingetragen.')
+  expect(rows[0]).toMatchObject({title:'Kopfschmerzen',person_id:self,details:{body_region:'Kopf'}})
+})
+
+test('overview of a cared-for person: state, tasks, what belongs together, history', async ({ page }) => {
+  const rows=[
+    row('case',care,'case','Testfall Hüfte',day(-40),{body_region:'Hüfte',status:'active',notes:'Erfundene Notiz.'}),
+    row('v1',care,'visit','Erstes Gespräch',day(-39),{case_id:'case',notes:'Warum: erfundener Grund.'}),
+    row('v2',care,'visit','Kontrolle',day(9),{case_id:'case'}),
+    row('s1',care,'symptom','Schmerzen im Knie (links)',day(-3),{body_region:'Knie',side:'links',period:{from_date:isoDay(-3),to_date:null,precision:'day',ongoing:true}}),
+    row('n1',care,'note','Ruhige Nacht',day(-1)),
+    row('t1',care,'reminder','Formular abschicken',day(-2),{todo:true,all_day:true}),
+  ]
+  await open(page,rows)
+  await page.getByRole('region',{name:'Für wen?'}).getByRole('button',{name:'Berta'}).click()
+  const state=page.getByRole('region',{name:'So geht es Berta'})
+  await expect(state).toContainText('Letzter Eintrag gestern')
+  await expect(state).toContainText('Ruhige Nacht')
+  await expect(state.getByRole('button',{name:'Knie links'})).toBeVisible()
+  const upcoming=page.getByRole('region',{name:'Was steht an?'})
+  await expect(upcoming).toContainText('in 9 Tagen')
+  await page.screenshot({path:'test-results/health-overview.png',fullPage:true})
+  await upcoming.getByRole('checkbox',{name:/Formular abschicken/}).click()
+  await expect(upcoming).not.toContainText('Formular abschicken')
+  expect(rows.find(r=>r.id==='t1').details.done).toBe(true)
+  const cases=page.getByRole('region',{name:'Was gehört zusammen?'})
+  await cases.getByRole('button',{name:/Testfall Hüfte/}).click()
+  await expect(cases).toContainText('Erstes Gespräch')
+  await state.getByRole('button',{name:'Schmerzen im Knie (links) ist vorbei'}).click()
+  await expect(state.getByRole('button',{name:'Knie links'})).toHaveCount(0)
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true)
+})
