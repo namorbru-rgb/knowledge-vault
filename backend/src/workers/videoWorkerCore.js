@@ -27,7 +27,8 @@ function displayTitle(info,url){
   return ((isStatsTitle?description.split(/\r?\n/).find(x=>x.trim()):rawTitle)||url).slice(0,300);
 }
 function permanentFailure(text){
-  return /Unsupported external video host|Invalid video URL|Video URL contains credentials|Video URL resolves to unsupported host/i.test(text||'');
+  // Ein zweiter Versuch ändert nichts: falsche Adresse oder keine Sprache im Video.
+  return /Whisper produced no spoken transcript|Unsupported external video host|Invalid video URL|Video URL contains credentials|Video URL resolves to unsupported host/i.test(text||'');
 }
 function ytDlpArgs(url,cookies,action,output){
   const common=['--no-playlist','--no-progress','--no-warnings','--socket-timeout','25','--retries','3','--fragment-retries','3'];

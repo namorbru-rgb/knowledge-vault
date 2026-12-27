@@ -32,7 +32,8 @@ test('Facebook counters do not replace meaningful captions as titles',()=>{
   assert.equal(displayTitle({title:'241K views · 4.8K reactions',description:'My sample caption\nnext line'},'fallback'),'My sample caption')
   assert.equal(displayTitle({title:'Normal title',description:'Other description'},'fallback'),'Normal title')
 })
-test('only unsupported hosts are permanent failure reasons',()=>{
+test('only unsupported hosts and silent videos are permanent failure reasons',()=>{
+  assert.equal(permanentFailure('Whisper produced no spoken transcript'),true)
   assert.equal(permanentFailure('Unsupported external video host'),true)
   assert.equal(permanentFailure('Video unavailable HTTP 403'),false)
 })
