@@ -1,0 +1,90 @@
+// Wissen: saves links from the iPhone share sheet and fetches lasting previews.
+//   sweep    cron secret      – next entries without a picture
+//   preview  personal session – the caller's own, just saved entries
+//   capture  capture key      – add one link or note (write-only key)
+import { createClient } from 'npm:@supabase/supabase-js@2.117.3'
+import { fetchPreview, findUrl, kindOf } from './preview.mjs'
+
+const base = Deno.env.get('SUPABASE_URL')!
+const service = createClient(base, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } })
+const origins = new Set(['https://namorbru-rgb.github.io', 'http://localhost:5173', 'http://127.0.0.1:5173'])
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+type Entry = { type: string; id: string; user_id: string; url: string }
+
+async function sha256(text: string) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('')
+}
+async function complete(entry: Entry) {
+  const found = await fetchPreview(entry.url)
+  let path: string | null = null
+  if (found.picture) {
+    const target = `${entry.user_id}/${entry.type}/${entry.id}`
+    const { error } = await service.storage.from('kv-previews').upload(target, found.picture.bytes, { contentType: found.picture.type, upsert: true, cacheControl: '31536000' })
+    if (!error) path = target
+  }
+  if (path || found.title || found.description) {
+    const { error } = await service.rpc('kv_preview_save', { p_type: entry.type, p_id: entry.id, p_path: path, p_title: found.title, p_description: found.description })
+    if (error) return 'failed'
+  }
+  return path ? 'updated' : 'unavailable'
+}
+async function process(args: Record<string, unknown>) {
+  const { data, error } = await service.rpc('kv_preview_claim', args)
+  if (error) throw error
+  return await Promise.all((data as Entry[] || []).map(async entry => ({ id: entry.id, status: await complete(entry).catch(() => 'failed') })))
+}
+function runLater(work: Promise<unknown>) {
+  const runtime = (globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }).EdgeRuntime
+  if (runtime) runtime.waitUntil(work.catch(() => undefined))
+}
+
+Deno.serve(async req => {
+  const origin = req.headers.get('origin') || ''
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Origin',
+    'Access-Control-Allow-Headers': 'authorization,apikey,content-type,x-client-info', 'Access-Control-Allow-Methods': 'POST,OPTIONS',
+  }
+  if (origins.has(origin)) headers['Access-Control-Allow-Origin'] = origin
+  const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers })
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers })
+  if (req.method !== 'POST' || (origin && !origins.has(origin))) return reply({ error: 'Forbidden' }, 403)
+  try {
+    const raw = await req.text()
+    if (raw.length > 20000) return reply({ error: 'Too large' }, 413)
+    const input = JSON.parse(raw)
+
+    if (input.action === 'sweep') {
+      const { data: secrets, error } = await service.rpc('fh_push_runtime')
+      const given = req.headers.get('x-cron-token')
+      if (error || !given || !secrets?.family_hub_cron || await sha256(given) !== await sha256(secrets.family_hub_cron)) return reply({ error: 'Unauthorized' }, 401)
+      const results = await process({ p_limit: 8 })
+      return reply({ processed: results.length, updated: results.filter(r => r.status === 'updated').length })
+    }
+
+    if (input.action === 'capture') {
+      if (typeof input.key !== 'string' || !/^merk_[A-Za-z0-9_-]{32,64}$/.test(input.key)) return reply({ message: 'Der Schlüssel fehlt oder stimmt nicht.' }, 401)
+      const text = typeof input.text === 'string' ? input.text.trim().slice(0, 10000) : ''
+      if (!text) return reply({ message: 'Es kam kein Link an.' }, 400)
+      const link = findUrl(text)
+      const { data, error } = await service.rpc('kv_capture', { p_key_hash: await sha256(input.key), p_kind: link ? kindOf(link) : 'note', p_text: link || text })
+      if (error) return reply({ message: 'Speichern hat nicht geklappt. Bitte nochmals versuchen.' }, 500)
+      if (!data) return reply({ message: 'Der Schlüssel fehlt oder stimmt nicht.' }, 401)
+      if (link && !data.existing) runLater(process({ p_limit: 1, p_ids: [data.id] }))
+      return reply({ message: data.existing ? 'Das hast du schon gemerkt.' : 'Gemerkt!' })
+    }
+
+    if (input.action === 'preview') {
+      const auth = req.headers.get('authorization') || ''
+      if (!auth.startsWith('Bearer ')) return reply({ error: 'Unauthorized' }, 401)
+      const { data: verified, error } = await service.auth.getUser(auth.slice(7))
+      if (error || !verified.user) return reply({ error: 'Unauthorized' }, 401)
+      const personal = createClient(base, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: auth } }, auth: { persistSession: false, autoRefreshToken: false } })
+      const { data: active, error: sessionError } = await personal.rpc('fh_session_active')
+      if (sessionError || !active) return reply({ error: 'Session expired' }, 401)
+      if (!Array.isArray(input.ids) || !input.ids.length || input.ids.length > 8 || !input.ids.every((id: unknown) => typeof id === 'string' && uuid.test(id))) return reply({ error: 'Invalid selection' }, 400)
+      return reply({ results: await process({ p_limit: 8, p_user: verified.user.id, p_ids: input.ids }) })
+    }
+    return reply({ error: 'Unknown action' }, 400)
+  } catch { return reply({ error: 'Service unavailable' }, 500) }
+})
