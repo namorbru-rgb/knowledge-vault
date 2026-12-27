@@ -5,6 +5,15 @@
 export const changelog = [
   {
     date: '2026-12-27',
+    title: 'Passwörter mit 1Password',
+    changes: [
+      'Unter «Mehr» öffnet «Passwörter» euer 1Password, mit kurzer Anleitung zum Einrichten',
+      'Bei Verträgen führt ein Knopf direkt zum passenden Login in 1Password',
+      'Der Hub speichert nur den Verweis und nie ein Passwort',
+    ],
+  },
+  {
+    date: '2026-12-27',
     title: 'Mikrofon nur noch einmal freigeben',
     changes: [
       'Nach der ersten Aufnahme fragt das iPhone nicht mehr bei jeder weiteren nach',

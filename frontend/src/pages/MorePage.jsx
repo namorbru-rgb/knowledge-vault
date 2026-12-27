@@ -9,7 +9,8 @@ import { getInitialTheme, setTheme } from '../lib/theme'
 const areas = [
   { to: '/documents', icon: 'documents', name: 'Dokumente', text: 'Ausweise, Berichte und Rechnungen' },
   { to: '/vertraege', icon: 'contracts', name: 'Verträge & Fristen', text: 'Versicherungen, Kosten und Steuern' },
-  { to: '/family', icon: 'family', name: 'Familie', text: 'Wer sieht was, Profile und Passwörter' },
+  { to: '/passwoerter', icon: 'key', name: 'Passwörter', text: 'Logins in 1Password öffnen' },
+  { to: '/family', icon: 'family', name: 'Familie', text: 'Wer sieht was, Profile und Anmeldung' },
 ]
 const extras = [
   { to: '/teilen', needsUpdate: true, icon: 'share', name: 'Aus Facebook merken', text: 'Teilen-Knopf auf dem iPhone einrichten' },

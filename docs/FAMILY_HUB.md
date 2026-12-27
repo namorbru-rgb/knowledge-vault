@@ -118,6 +118,18 @@ belong to the own profile and are shared through `fh_grants` like everything els
 Health views leave them out. Migration `20261227180000_contracts.sql` must be live
 before the frontend that uses it.
 
+## Passwörter: 1Password
+
+- Passwords live only in the family's 1Password account. Page `/passwoerter` opens the app; a
+  contract may hold the private link of its login in `details.onepassword`. No migration.
+- `frontend/src/lib/onepassword.js` accepts only "Copy Private Link" addresses, keeps the four
+  identifiers (account, vault, item, host) and rejects everything else, including public
+  share links and typed passwords. Such a link opens nothing without access to the vault.
+- Never store passwords, one-time codes, share links or a 1Password service account token in
+  the Hub, Supabase or an AI prompt. A service account would let the server read them.
+- `onepassword://open/i?…` opens an item in the app. 1Password does not document this address;
+  if it stops working, use the stored `https://start.1password.com/open/i?…` link instead.
+
 ## Kalender: one sentence and KAMA-net
 
 - The month sits on top and the chosen day directly below it, visible without scrolling on a
