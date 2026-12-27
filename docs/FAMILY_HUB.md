@@ -118,6 +118,21 @@ belong to the own profile and are shared through `fh_grants` like everything els
 Health views leave them out. Migration `20261227180000_contracts.sql` must be live
 before the frontend that uses it.
 
+## Kalender: one sentence and KAMA-net
+
+- "Neuer Termin" takes a spoken or typed sentence. `family-chat` with `mode: 'calendar'`
+  (`calendar.mjs`) only proposes events; the app saves them with the person's own rights.
+  Without the AI service `frontend/src/lib/eventSentence.js` reads simple sentences on the
+  device. `GET family-chat?calendar=1` checks the live service with an invented sentence.
+- `family-calendar` shows a person's own appointments from KAMA-net. It only reads, and the
+  Hub stores no copy, so nobody else in the family can see them.
+- Hub and KAMA-net accounts of one person differ. The link is server-controlled:
+  `auth.users.raw_app_meta_data.kama_calendar = {"users": [app user ids], "employees": [employee ids]}`.
+  Never derive it from anything the person can edit. Remove the key to disconnect.
+- iCloud, Google and Outlook calendars are connected in KAMA-net (Kalender, "Kalender
+  verbinden"). They are read there every hour and reach the Hub the same way.
+- Company tasks and installation plans are not appointments and are not shown.
+
 ## Reminders, AI and API operation
 
 Health supports symptoms/intensity/timeline, cases, visits, hospitalisations,
