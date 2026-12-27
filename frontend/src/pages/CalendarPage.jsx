@@ -144,7 +144,8 @@ export default function CalendarPage() {
     <span className="flex-1 min-w-0">
       {withDay ? <button type="button" className="font-semibold text-left break-words" onClick={() => pick(entry.day)}>{entry.title}</button>
         : <strong className="break-words">{entry.title}</strong>}
-      <small className="block text-muted">{withDay && `${longDay(entry.day)} · `}{typeLabel(entry.type)} · {entry.row ? personName(entry.row) : 'nur für dich sichtbar'}</small>
+      <small className="block text-muted">{withDay && `${longDay(entry.day)} · `}{[typeLabel(entry.type), entry.row ? personName(entry.row) : entry.owner].filter(Boolean).join(' · ')}</small>
+      {entry.place && <small className="block break-words text-muted">{entry.place}</small>}
     </span>
     {!withDay && entry.type !== 'expiry' && entry.row?.owner_id === userId && <span className="flex shrink-0 flex-col items-end">
       <button type="button" disabled={busy} className="text-xs text-blue-600 py-1" aria-label={`${entry.title} ändern`} onClick={() => edit(entry.row)}>Ändern</button>
@@ -198,7 +199,7 @@ export default function CalendarPage() {
     <section className="hub-card" aria-labelledby="calendar-day">
       <h2 id="calendar-day" className="font-semibold">{longDay(selected)}</h2>
       {byDay.has(selected) ? <ul>{byDay.get(selected).map(e => line(e, false))}</ul> : <p className="text-sm text-muted mt-2">Keine Einträge an diesem Tag.</p>}
-      {companyDown && <p className="text-sm text-muted mt-2">Deine Termine aus KAMA-net sind gerade nicht erreichbar.</p>}
+      {companyDown && <p className="text-sm text-muted mt-2">Die Termine aus KAMA-net sind gerade nicht erreichbar.</p>}
     </section>
 
     {persons.length ? <form ref={form} onSubmit={save} className="hub-card space-y-3">
