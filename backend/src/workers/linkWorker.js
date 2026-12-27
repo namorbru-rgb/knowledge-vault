@@ -2,21 +2,25 @@ require('dotenv').config({ path: __dirname + '/../../.env' });
 const axios = require('axios');
 const OpenAI = require('openai');
 const supabase = require('../supabase');
-const { extractPage } = require('./pageText');
+const { extractPage, isLoginPage } = require('./pageText');
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 async function scrapeUrl(url) {
+  let response;
   try {
-    const response = await axios.get(url, {
+    response = await axios.get(url, {
       timeout: 15000,
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; KnowledgeVault/1.0)' },
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; KnowledgeVault/1.0)', 'Accept-Language': 'de-CH,de;q=0.9,en;q=0.7' },
       maxRedirects: 5
     });
-    return await extractPage(response.data);
   } catch (err) {
     throw new Error('Seite nicht abrufbar: ' + err.message);
   }
+  const page = await extractPage(response.data);
+  if (isLoginPage(response.request?.res?.responseUrl || url, page.title)) throw new Error('Seite verlangt eine Anmeldung');
+  if (!page.title && !page.description && !page.mainText) throw new Error('Seite ohne lesbaren Inhalt');
+  return page;
 }
 
 async function saveLink(id, patch) {
@@ -26,6 +30,8 @@ async function saveLink(id, patch) {
 }
 
 async function summarizeContent(title, text) {
+  // Ohne Haupttext gibt es nichts zusammenzufassen.
+  if (!text) return { summary: '', tags: [] };
   try {
     const response = await openai.chat.completions.create({
       model: 'gpt-4o-mini',
@@ -49,7 +55,7 @@ async function processLink(link) {
   try {
     await saveLink(link.id, { status: 'processing' });
     const { title, description, mainText } = await scrapeUrl(link.url);
-    const { summary, tags } = await summarizeContent(title, mainText);
+    const { summary, tags } = await summarizeContent(title, mainText || description);
     await saveLink(link.id, {
       title: title || link.title,
       description,
