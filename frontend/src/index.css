@@ -112,7 +112,10 @@ html.dark .hub-feedback-success { background: rgb(20 83 45 / .25); color: rgb(18
 @media(max-width:360px) { .hub-quick-action { display:block; } .hub-quick-symbol { display:block; margin-bottom:9px; text-align:left; } }
 
 /* Wissen: Bilderwand, Merken und Detailansicht. */
-.wissen { max-width: 76rem; margin: 0 auto; padding: 0 14px 28px; }
+/* Deckt die iPhone-Statusleiste, damit beim Scrollen nichts darunter durchläuft. */
+.status-cover { position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top); z-index: 25; background: rgb(var(--bg-app)); }
+/* Die Suchleiste bringt den Abstand zur Statusleiste selbst mit, sonst zählt er doppelt. */
+.wissen { max-width: 76rem; margin: calc(-1 * env(safe-area-inset-top)) auto 0; padding: 0 14px 28px; }
 .wissen-top { position: sticky; top: 0; z-index: 20; margin: 0 -14px; padding: calc(12px + env(safe-area-inset-top)) 14px 8px; background: rgb(var(--bg-app) / .94); backdrop-filter: blur(14px); }
 .wissen-search { position: relative; display: flex; align-items: center; }
 .wissen-search > svg { position: absolute; left: 15px; width: 21px; color: rgb(var(--text-muted)); pointer-events: none; }

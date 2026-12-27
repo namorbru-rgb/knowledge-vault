@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import HubIcon from '../components/HubIcon'
 import Highlight, { words } from '../components/Highlight'
-import { TOPICS, change, forget, library, libraryChanged, photoUrl, pictures, sourceName, titleOf, topicHue } from '../lib/library'
+import { TOPICS, change, forget, library, libraryChanged, photoUrl, pictureKey, pictures, sourceName, titleOf, topicHue } from '../lib/library'
 import { transcriptMessage } from '../lib/transcriptStatus'
 
 // Fasst die kurzen Untertitel-Stücke zu lesbaren Absätzen zusammen.
@@ -40,7 +40,7 @@ export default function WissenItemPage() {
       if (!alive) return
       if (!data) { setState('missing'); return }
       setItem(data); setNote(data[field] || ''); setTitle(data.title || ''); setState('ready')
-      const url = data.storage_path ? await photoUrl(data.storage_path) : data.preview_path ? (await pictures([data.preview_path]))[data.preview_path] : ''
+      const url = data.storage_path ? await photoUrl(data.storage_path) : pictureKey(data) ? (await pictures([pictureKey(data)]))[pictureKey(data)] : ''
       if (alive) setImage(url || '')
     }).catch(e => { if (alive) { setError(e.message); setState('missing') } })
     return () => { alive = false }
@@ -105,7 +105,7 @@ export default function WissenItemPage() {
       <p className="text-sm text-muted h-5" role="status">{noteState}</p>
     </section> : note && <section><h2 className="font-semibold text-lg">Notiz von {item.owner_name}</h2><p className="reading whitespace-pre-line mt-2">{note}</p></section>}
 
-    {type === 'video' && <section>
+    {type === 'video' && item.segments && <section>
       <h2 className="font-semibold text-lg mb-2">Was im Video gesagt wird</h2>
       {transcript.length ? <>
         <div className="reading">{(long ? transcript.slice(0, 2) : transcript).map((text, i) => <p key={i}><Highlight text={text} query={query} /></p>)}</div>
@@ -114,7 +114,7 @@ export default function WissenItemPage() {
     </section>}
     {type === 'link' && item.main_text && <details className="hub-more"><summary>Text der Seite lesen</summary><div className="reading whitespace-pre-line mt-3"><Highlight text={item.main_text} query={query} /></div></details>}
 
-    {item.mine && <section>
+    {item.mine && item.topics && <section>
       <h2 className="font-semibold text-lg mb-2">Themen</h2>
       <div className="flex flex-wrap gap-2">{TOPICS.map(name => {
         const on = (item.topics || []).includes(name)

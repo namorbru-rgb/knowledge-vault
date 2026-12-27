@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import HubIcon from './HubIcon'
-import { library, libraryChanged, loadPreview, pictures, readInput, remember, rememberPhoto, titleOf } from '../lib/library'
+import { library, libraryChanged, loadPreview, pictureKey, pictures, readInput, remember, rememberPhoto, titleOf } from '../lib/library'
 
 // Ein Feld für alles: Link, Notiz oder Foto. Die Art erkennt die App selbst.
 export default function AddSheet({ onClose }) {
@@ -30,12 +30,13 @@ export default function AddSheet({ onClose }) {
       if (alive.current) setSaved(entry)
       libraryChanged()
       if (entry.type === 'note' || entry.type === 'photo') return
-      if (!entry.existing) await loadPreview(entry.id)
+      if (!entry.existing) await loadPreview([entry.id])
+      libraryChanged()
       const item = await library.item(entry.type, entry.id)
       if (!item) return
-      const found = await pictures([item.preview_path])
-      if (alive.current) { setSaved({ ...item, existing: entry.existing }); setPicture(found[item.preview_path] || '') }
-      if (!entry.existing) libraryChanged()
+      const key = pictureKey(item)
+      const found = await pictures([key])
+      if (alive.current) { setSaved({ ...item, existing: entry.existing }); setPicture(found[key] || '') }
     } catch { if (alive.current) setError('Speichern hat nicht geklappt. Bitte nochmals versuchen.') }
     finally { if (alive.current) setBusy(false) }
   }

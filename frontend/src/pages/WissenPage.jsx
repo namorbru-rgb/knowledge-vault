@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import HubIcon from '../components/HubIcon'
 import Highlight from '../components/Highlight'
 import AiPrompt from '../components/AiPrompt'
-import { library, onLibraryChange, pictures, sourceName, titleOf, topicHue } from '../lib/library'
+import { library, onLibraryChange, pictureKey, pictures, sourceName, titleOf, topicHue } from '../lib/library'
 
 // Merkt sich Suche, Ergebnisse und Position, damit «Zurück» am selben Ort landet.
 let remembered = null
@@ -77,8 +77,8 @@ export default function WissenPage() {
   // Bilder zu neuen Einträgen holen; die Adressen sind einen Tag gültig.
   useEffect(() => {
     let alive = true
-    const paths = result.items.map(item => item.preview_path).filter(Boolean)
-    if (paths.length) pictures(paths).then(found => alive && setImages(found)).catch(() => {})
+    const keys = result.items.map(pictureKey).filter(Boolean)
+    if (keys.length) pictures(keys, found => alive && setImages(found)).catch(() => {})
     return () => { alive = false }
   }, [result.items])
 
@@ -131,7 +131,7 @@ export default function WissenPage() {
     {error && <div role="alert" className="hub-feedback-error mt-3 flex items-center justify-between gap-3"><span>{error}</span><button className="font-semibold min-h-[44px]" onClick={() => fetchList(query, topic)}>Neu laden</button></div>}
     {searching && !loading && result.total > 0 && <p className="text-sm text-muted mt-2" role="status">{result.fuzzy ? `Nichts Genaues zu «${shownQuery}». Das kommt dem am nächsten:` : `${result.total} Treffer zu «${shownQuery}»`}</p>}
     {loading && !result.items.length ? <div className="wall" aria-label="Lädt">{Array.from({ length: columns }, (_, c) => <div key={c}>{[220, 160, 240].map((height, i) => <div key={i} className="skeleton" style={{ height: height + (c % 2) * 30 }} />)}</div>)}</div>
-      : result.items.length ? <div className="wall" style={{ opacity: loading ? .55 : 1 }}>{wall.map((column, c) => <div key={c}>{column.map(item => <Tile key={item.id} item={item} image={images[item.preview_path]} query={shownQuery} />)}</div>)}</div>
+      : result.items.length ? <div className="wall" style={{ opacity: loading ? .55 : 1 }}>{wall.map((column, c) => <div key={c}>{column.map(item => <Tile key={item.id} item={item} image={images[pictureKey(item)]} query={shownQuery} />)}</div>)}</div>
       : !error && !loading && <div className="text-center py-16 px-6 text-muted">
         <p className="text-fg font-semibold text-lg">{searching ? `Nichts zu «${shownQuery}» gefunden` : topic ? 'Hier ist noch nichts' : 'Noch nichts gemerkt'}</p>
         <p className="mt-2">{searching ? 'Versuch es mit einem anderen oder kürzeren Wort.' : 'Tippe unten auf das Plus und füge einen Link ein.'}</p>

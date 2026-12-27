@@ -168,3 +168,71 @@ test('sharing, iPhone setup, dark view and logout live under Mehr', async ({ pag
   await page.waitForLoadState('networkidle')
   await shot(page, 'login')
 })
+
+test('installed on an iPhone nothing sits under the status bar or home indicator', async ({ page }) => {
+  const state = world()
+  await backend(page, state.answer)
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, topMax: 59, bottom: 34, bottomMax: 34 } })
+  await login(page)
+  const box = locator => locator.boundingBox()
+  await expect(page.locator('.tile').first()).toBeVisible()
+  const search = await box(page.getByLabel('Wissen durchsuchen'))
+  expect(search.y).toBeGreaterThanOrEqual(59)
+  expect(search.y).toBeLessThan(80)
+  const label = await box(page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Mehr' }))
+  expect(label.y + label.height).toBeLessThanOrEqual(844 - 34)
+  await shot(page, 'iphone-installiert')
+  await page.evaluate(() => scrollTo(0, 300))
+  await expect.poll(async () => page.evaluate(() => scrollY)).toBeGreaterThan(100)
+  expect((await box(page.getByLabel('Wissen durchsuchen'))).y).toBeCloseTo(search.y, 0)
+  await page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Mehr' }).click()
+  const heading = await box(page.getByRole('heading', { name: 'Mehr' }))
+  expect(heading.y).toBeGreaterThanOrEqual(59)
+  expect(heading.y).toBeLessThan(95)
+  await page.locator('.app-add').click()
+  // The sheet slides in first.
+  await expect.poll(async () => { const save = await box(page.getByRole('dialog').getByRole('button', { name: 'Merken', exact: true })); return save.y + save.height }).toBeLessThanOrEqual(844 - 34)
+})
+
+test('the app also works before the library migration is installed', async ({ page }) => {
+  const state = world(), asked = []
+  const rows = state.items.map(i => ({ record_id: i.id, record_type: i.type, record_owner: i.type === 'link' ? other : me, owner_name: i.type === 'link' ? 'Tom' : 'Mara', mine: i.type !== 'link',
+    title: i.title ? (i.type === 'video' ? `8 Mio. Aufrufe · 60 Reaktionen | ${i.title}` : i.title) : i.url, summary: i.excerpt || '', link_url: i.url, created_at: i.created_at }))
+  await backend(page, (path, method, body, url) => {
+    if (/\/rpc\/kv_(library|find_url)/.test(path)) return { missing: true }
+    if (path === '/rest/v1/rpc/fh_knowledge_feed') return body.p_offset ? [] : rows
+    if (path === '/rest/v1/rpc/kv_full_text_search') return { results: body.p_query === 'Wärme' ? [{ type: 'video_segment', id: id(90), video_id: id(5), start_time: 3, content: 'Da hilft Wärme am Abend' }] : [], has_more: false }
+    if (path === '/functions/v1/knowledge-inbox') { asked.push(...body.ids); return { results: body.ids.map(i => ({ id: i, picture: i === id(5) ? null : `https://synthetic.supabase.co/picture/${i}` })) } }
+    if (path.startsWith('/picture/')) return { type: 'image/svg+xml', file: picture(state.items.find(i => path.endsWith(i.id)).colors) }
+    if (path === '/rest/v1/kv_videos' && method === 'GET') return { id: id(0), title: 'x', description: 'Zutaten und Anleitung', notes: null, transcript_status: 'done', segments: [{ start_time: 4, text: 'Dann backen.' }, { start_time: 0, text: 'Zuerst mischen.' }] }
+    return state.answer(path, method, body, url)
+  })
+  await login(page)
+  await expect(page.locator('.tile')).toHaveCount(8)
+  await expect(page.getByRole('heading', { name: 'Kartoffelbrot aus dem Topf, ganz ohne Kneten', exact: true })).toBeVisible()
+  await expect(page.locator('.tile img')).toHaveCount(6)
+  expect(new Set(asked).size).toBe(asked.length)
+  await shot(page, 'wissen-vorher')
+  await page.getByLabel('Wissen durchsuchen').fill('schulter')
+  await expect(page.locator('.tile')).toHaveCount(1)
+  await page.getByLabel('Wissen durchsuchen').fill('Wärme')
+  await expect(page.locator('mark')).toHaveText('Wärme')
+  await page.getByLabel('Wissen durchsuchen').fill('')
+  await expect(page.locator('.tile')).toHaveCount(8)
+  await page.locator('.tile', { hasText: 'Kartoffelbrot' }).click()
+  await expect(page.locator('.reading').last()).toHaveText('Zuerst mischen. Dann backen.')
+  await expect(page.getByRole('heading', { name: 'Themen' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Zurück' }).click()
+  await page.locator('.tile', { hasText: 'Kastanien' }).click()
+  await expect(page.getByText('von Tom')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Löschen' })).toHaveCount(0)
+  await page.locator('.app-add').click()
+  await page.getByLabel('Link oder Notiz').fill('https://www.facebook.com/share/r/synthetic1/?mibextid=abc')
+  await page.getByRole('button', { name: 'Link merken' }).click()
+  await expect(page.getByRole('heading', { name: 'Das hast du schon' })).toBeVisible()
+  await page.getByRole('button', { name: 'Schliessen' }).click()
+  await page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Mehr' }).click()
+  await expect(page.getByRole('link', { name: /KI-Assistenten/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Aus Facebook merken/ })).toHaveCount(0)
+})

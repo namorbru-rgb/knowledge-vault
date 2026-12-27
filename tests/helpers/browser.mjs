@@ -16,6 +16,7 @@ export async function backend(page, answer) {
     if (url.pathname === '/auth/v1/token') data = { access_token: jwt, token_type: 'bearer', expires_in: 3600, refresh_token: 'synthetic', user }
     else if (url.pathname === '/auth/v1/user') data = user
     else data = await answer(url.pathname, request.method(), body, url)
+    if (data?.missing) return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ code: 'PGRST202', message: 'Could not find the function' }) })
     if (data?.file) return route.fulfill({ status: 200, contentType: data.type, body: data.file })
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data === undefined ? [] : data) })
   })

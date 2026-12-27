@@ -102,6 +102,9 @@ needs her chosen address. Children remain profiles under a caregiver, without lo
 - Preview pictures from Facebook expire, so `knowledge-inbox` stores a copy in the
   private bucket `kv-previews` (`<owner>/<type>/<entry>`). Saving fetches it at once;
   the cron job `family-hub-previews` retries missing ones, at most five times each.
+- Before migration `20261227130000` is installed the app falls back by itself
+  (`frontend/src/lib/libraryBefore.js`): existing feed, search in the browser, current
+  provider pictures, no topics and no iPhone sharing. It switches over at the next start.
 - iPhone share sheet: a personal key (`merk_…`, stored only as SHA-256 in
   `kv_capture_keys`) lets a Shortcut add one link or note. It can never read.
 - `kv_capture`, `kv_preview_claim` and `kv_preview_save` are for the service role only.

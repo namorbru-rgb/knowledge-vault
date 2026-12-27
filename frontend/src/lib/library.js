@@ -1,20 +1,29 @@
 // Wissen: Suche, Einzelansicht, Bilder und das Merken neuer Einträge.
 import { supabase as sb } from './supabase'
 import { api } from './api'
+import { before } from './libraryBefore'
 
 export const TOPICS = ['Rezepte', 'Gesundheit', 'Basteln', 'Garten & Natur', 'Bewegung', 'Haut & Haare', 'Kinder', 'Haushalt', 'Seele & Schlaf', 'Geld & Recht']
 const HUES = { Rezepte: 28, Gesundheit: 158, Basteln: 268, 'Garten & Natur': 98, Bewegung: 205, 'Haut & Haare': 340, Kinder: 48, Haushalt: 190, 'Seele & Schlaf': 235, 'Geld & Recht': 218 }
 export const topicHue = topics => HUES[topics?.[0]] ?? 160
 
-async function call(fn, args) {
-  const { data, error } = await sb.rpc(fn, args)
-  if (error) throw new Error('Dein Wissen konnte nicht geladen werden. Bitte nochmals versuchen.')
-  return data
+const failed = () => new Error('Dein Wissen konnte nicht geladen werden. Bitte nochmals versuchen.')
+let installed = null // Ist die Datenbank-Erweiterung da? Wird bei jedem Start neu geprüft.
+/** Nutzt die Erweiterung, sonst die bisherige Datenbank. */
+async function call(fn, args, fallback) {
+  if (installed !== false) {
+    const { data, error } = await sb.rpc(fn, args)
+    if (!error) { installed = true; return data }
+    if (error.code !== 'PGRST202') throw failed()
+    installed = false
+  }
+  try { return await fallback() } catch { throw failed() }
 }
 export const library = {
   list: ({ query = '', topic = null, owner = null, offset = 0 } = {}) =>
-    call('kv_library', { p_query: query, p_topic: topic, p_owner: owner, p_limit: 30, p_offset: offset }),
-  item: (type, id) => call('kv_library_item', { p_type: type, p_id: id }),
+    call('kv_library', { p_query: query, p_topic: topic, p_owner: owner, p_limit: 30, p_offset: offset }, () => before.list(query, offset)),
+  item: (type, id) => call('kv_library_item', { p_type: type, p_id: id }, () => before.item(type, id)),
+  isInstalled: async () => { await call('kv_find_url', { p_url: 'https://example.com/' }, () => null); return installed },
 }
 
 const day = iso => (iso ? new Date(iso).toLocaleDateString('de-CH', { day: 'numeric', month: 'long', year: 'numeric' }) : '')
@@ -44,15 +53,39 @@ function urls() {
   return known
 }
 export function forgetPictures() { known = {}; try { localStorage.removeItem(KEY) } catch {} }
-export async function pictures(paths) {
+/** Woher das Bild eines Eintrags kommt; null, wenn es keines gibt. */
+export const pictureKey = item => item.preview_path || (item.type === 'photo' && item.mine ? `photo:${item.id}` : item.live_picture ? `live:${item.id}` : null)
+const waiting = new Map()
+/** Liefert Adressen zu `pictureKey`. `onPart` meldet Bilder, sobald sie da sind. */
+export async function pictures(keys, onPart) {
   const cache = urls()
-  const missing = [...new Set(paths)].filter(path => path && !cache[path])
-  if (missing.length) {
-    const { data } = await sb.storage.from('kv-previews').createSignedUrls(missing, DAY)
-    for (const row of data || []) if (row.signedUrl) cache[row.path] = { url: row.signedUrl, until: Date.now() + (DAY - 3600) * 1000 }
-    try { localStorage.setItem(KEY, JSON.stringify(cache)) } catch {}
+  const wanted = [...new Set(keys.filter(Boolean))]
+  const result = () => Object.fromEntries(wanted.filter(key => cache[key]?.url).map(key => [key, cache[key].url]))
+  const store = (key, url, seconds) => { cache[key] = { url, until: Date.now() + seconds * 1000 } }
+  const fetchPart = (part, work) => {
+    const job = work(part).catch(() => {}).then(() => { part.forEach(key => waiting.delete(key)); try { localStorage.setItem(KEY, JSON.stringify(cache)) } catch {} })
+    part.forEach(key => waiting.set(key, job))
   }
-  return Object.fromEntries(paths.filter(path => cache[path]).map(path => [path, cache[path].url]))
+  const missing = wanted.filter(key => !cache[key] && !waiting.has(key))
+  const kept = missing.filter(key => !/^(photo|live):/.test(key)), photos = missing.filter(key => key.startsWith('photo:')), live = missing.filter(key => key.startsWith('live:'))
+  if (kept.length) fetchPart(kept, async part => {
+    const { data } = await sb.storage.from('kv-previews').createSignedUrls(part, DAY)
+    for (const row of data || []) if (row.signedUrl) store(row.path, row.signedUrl, DAY - 3600)
+  })
+  if (photos.length) fetchPart(photos, async part => {
+    const { data: rows } = await sb.from('kv_photos').select('id,storage_path').in('id', part.map(key => key.slice(6)))
+    const { data } = await sb.storage.from('kv-media').createSignedUrls((rows || []).map(row => row.storage_path), 3600)
+    for (const row of data || []) if (row.signedUrl) store(`photo:${rows.find(r => r.storage_path === row.path).id}`, row.signedUrl, 3300)
+  })
+  for (let i = 0; i < live.length; i += 8) fetchPart(live.slice(i, i + 8), async part => {
+    const { data } = await loadPreview(part.map(key => key.slice(5)))
+    // Ohne Bild (z. B. nur nach Anmeldung sichtbar) erst morgen wieder versuchen.
+    for (const row of data?.results || []) store(`live:${row.id}`, row.picture || '', row.picture ? 3000 : DAY)
+  })
+  const jobs = new Set(wanted.map(key => waiting.get(key)).filter(Boolean))
+  if (onPart) { onPart(result()); jobs.forEach(job => job.then(() => onPart(result()))) }
+  await Promise.all(jobs)
+  return result()
 }
 export async function photoUrl(path) {
   const { data } = await sb.storage.from('kv-media').createSignedUrl(path, 3600)
@@ -84,14 +117,14 @@ export function readInput(text) {
 export async function remember(text) {
   const { kind, url, words } = readInput(text)
   if (kind === 'note') return { type: 'note', id: (await api.addNote(words, {})).id }
-  const existing = await call('kv_find_url', { p_url: url })
+  const existing = await call('kv_find_url', { p_url: url }, () => before.find(url))
   if (existing) return { ...existing, existing: true }
   const row = kind === 'video' ? await api.addVideo(url) : await api.addLink(url)
   if (words) await (kind === 'video' ? api.updateVideo : api.updateLink)(row.id, { notes: words })
   return { type: kind, id: row.id }
 }
 /** Holt Bild und Titel sofort; klappt es nicht, übernimmt es der Server später. */
-export const loadPreview = id => sb.functions.invoke('knowledge-inbox', { body: { action: 'preview', ids: [id] } }).catch(() => null)
+export const loadPreview = ids => sb.functions.invoke('knowledge-inbox', { body: { action: 'preview', ids } }).catch(() => ({ data: null }))
 
 export async function rememberPhoto(file) {
   const form = new FormData()
@@ -124,4 +157,4 @@ export async function createCaptureKey() {
 // Meldet der Bilderwand, dass sich etwas geändert hat.
 const listeners = new Set()
 export const onLibraryChange = fn => { listeners.add(fn); return () => listeners.delete(fn) }
-export const libraryChanged = () => listeners.forEach(fn => fn())
+export const libraryChanged = () => { before.reset(); listeners.forEach(fn => fn()) }

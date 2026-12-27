@@ -34,6 +34,37 @@ async function process(args: Record<string, unknown>) {
   if (error) throw error
   return await Promise.all((data as Entry[] || []).map(async entry => ({ id: entry.id, status: await complete(entry).catch(() => 'failed') })))
 }
+/** Seconds until a signed Facebook/Instagram picture address expires (`oe` is hexadecimal). */
+function pictureLasts(address: string | null) {
+  const oe = address?.match(/[?&]oe=([0-9a-f]{8})/i)?.[1]
+  return address ? (oe ? parseInt(oe, 16) - Date.now() / 1000 : 86400) : 0
+}
+// Until the library migration is installed there is no lasting picture store.
+// Then the app gets the provider's current address for entries this person may see.
+async function currentPictures(user: string, ids: string[]) {
+  const { data: shares, error } = await service.from('fh_knowledge_shares').select('owner_id').eq('recipient_id', user)
+  if (error) throw error
+  const owners = [user, ...(shares || []).map(s => s.owner_id)]
+  const [videos, links] = await Promise.all([
+    service.from('kv_videos').select('id,url,title,description,thumbnail_url').in('id', ids).in('user_id', owners),
+    service.from('kv_links').select('id,url').in('id', ids).in('user_id', owners),
+  ])
+  if (videos.error || links.error) throw videos.error || links.error
+  const rows = [...videos.data.map(row => ({ ...row, video: true })), ...links.data.map(row => ({ ...row, video: false, title: null, description: null, thumbnail_url: null }))]
+  return await Promise.all(rows.map(async row => {
+    if (pictureLasts(row.thumbnail_url) > 3600) return { id: row.id, picture: row.thumbnail_url }
+    const found = await fetchPreview(row.url).catch(() => null)
+    const picture = found?.picture ? found.image : null
+    if (row.video && found) {
+      const patch: Record<string, string> = {}
+      if (picture) patch.thumbnail_url = picture
+      if (found.title && (!row.title || row.title === row.url)) patch.title = found.title
+      if (found.description && !row.description) patch.description = found.description
+      if (Object.keys(patch).length) await service.from('kv_videos').update(patch).eq('id', row.id)
+    }
+    return { id: row.id, picture, title: found?.title || null }
+  }))
+}
 function runLater(work: Promise<unknown>) {
   const runtime = (globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }).EdgeRuntime
   if (runtime) runtime.waitUntil(work.catch(() => undefined))
@@ -83,7 +114,11 @@ Deno.serve(async req => {
       const { data: active, error: sessionError } = await personal.rpc('fh_session_active')
       if (sessionError || !active) return reply({ error: 'Session expired' }, 401)
       if (!Array.isArray(input.ids) || !input.ids.length || input.ids.length > 8 || !input.ids.every((id: unknown) => typeof id === 'string' && uuid.test(id))) return reply({ error: 'Invalid selection' }, 400)
-      return reply({ results: await process({ p_limit: 8, p_user: verified.user.id, p_ids: input.ids }) })
+      try { return reply({ results: await process({ p_limit: 8, p_user: verified.user.id, p_ids: input.ids }) }) }
+      catch (problem) {
+        if ((problem as { code?: string })?.code !== 'PGRST202') throw problem
+        return reply({ results: await currentPictures(verified.user.id, input.ids) })
+      }
     }
     return reply({ error: 'Unknown action' }, 400)
   } catch { return reply({ error: 'Service unavailable' }, 500) }
