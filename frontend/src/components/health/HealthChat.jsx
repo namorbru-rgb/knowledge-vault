@@ -60,7 +60,7 @@ export default function HealthChat({ person, isSelf, persons, casesOf, rows, sug
         if (audio) add({ role: 'user', content: answer.heard || 'Sprachnachricht' })
         result = { ...answer, answered: true }
       } catch (error) {
-        if (!said) throw new Error('Die Aufnahme liess sich gerade nicht auswerten. Bitte nochmals versuchen oder tippen.', { cause: error })
+        if (!said) throw new Error('Die Aufnahme liess sich gerade nicht auswerten. Tippe kurz oder nutze das Mikrofon deiner Tastatur.', { cause: error })
         result = await saveLocally(said)
       }
       if (result.answered) {

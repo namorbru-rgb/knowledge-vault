@@ -10,7 +10,6 @@ export const changelog = [
       'Sprechen oder tippen, was los ist: Atlas macht daraus Einträge, auch mehrere auf einmal',
       'Übersicht pro Person: wie es geht, was ansteht, was wann war und wo am Körper',
       'Zusammengehöriges liegt beim selben Vorfall, mit Terminen, Fotos und Berichten',
-      'Gemeinsames Profil für Angehörige ohne eigenes Konto',
     ],
   },
   {

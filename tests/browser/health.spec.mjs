@@ -6,7 +6,7 @@ const jwt=`${b64({alg:'HS256',typ:'JWT'})}.${b64({sub:me,exp:Math.floor(Date.now
 const day=offset=>{ const d=new Date(); d.setDate(d.getDate()+offset); d.setHours(9,0,0,0); return d.toISOString() }
 const isoDay=offset=>{ const d=new Date(day(offset)); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` }
 
-async function open(page, rows, chat = null) {
+async function open(page, rows, chat = null, legacy = false) {
   let next=1
   await page.route('https://**/*', async route => {
     const request=route.request(), url=new URL(request.url()), path=url.pathname, method=request.method()
@@ -21,7 +21,10 @@ async function open(page, rows, chat = null) {
     else if (path==='/rest/v1/fh_members') data=[{family_id:'f',user_id:me,display_name:'Test A',role:'admin'}]
     else if (path==='/rest/v1/rpc/fh_selectable_profiles') data=[{id:self,profile_owner_id:me,name:'Anna',fh_kind:'self'},{id:care,profile_owner_id:me,name:'Berta',fh_kind:'care'}]
     else if (path==='/rest/v1/rpc/fh_create_for_person') {
-      const b=request.postDataJSON(); data=`new${next++}`
+      const b=request.postDataJSON()
+      // Stand der Datenbank vor health_care_profiles: Stärke ist Pflicht, 'note' unbekannt.
+      if (legacy && (b.p_kind==='note' || (b.p_kind==='symptom' && b.p_intensity===null))) return route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({message:'Ungültiger Gesundheitseintrag.'})})
+      data=`new${next++}`
       rows.push({id:data,person_id:b.p_person,owner_id:me,kind:b.p_kind,title:b.p_title,occurred_at:b.p_at,intensity:b.p_intensity,details:{...b.p_details,entered_by:me},created_at:new Date().toISOString()})
     }
     else if (path==='/rest/v1/fh_resources') {
@@ -79,6 +82,20 @@ test('without the chat service sentences are still understood and saved', async 
   await expect(page.getByRole('log')).toContainText('Atlas ist gerade nicht erreichbar')
   await expect(page.getByRole('region',{name:'So geht es Berta'})).toContainText('Husten')
   expect(rows.map(r=>[r.person_id,r.title])).toEqual([[care,'Husten']])
+})
+
+test('works before the database migration, without inventing a strength', async ({ page }) => {
+  const rows=[], field=page.getByRole('textbox',{name:'Wie geht es dir?'}), log=page.getByRole('log')
+  await open(page,rows,null,true)
+  await field.fill('Seit gestern Kribbeln an der Lippe')
+  await page.getByRole('button',{name:'Senden'}).click()
+  await expect(log).toContainText('✓ Kribbeln an der Lippe')
+  expect(rows.map(r=>[r.title,r.intensity])).toEqual([['Kribbeln an der Lippe',null]])
+  await field.fill('Alles wie immer')
+  await page.getByRole('button',{name:'Senden'}).click()
+  await expect(log).toContainText('Das habe ich noch nicht verstanden')
+  await expect(field).toHaveValue('Alles wie immer')
+  expect(rows).toHaveLength(1)
 })
 
 test('one tap records a common complaint', async ({ page }) => {

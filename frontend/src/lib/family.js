@@ -12,11 +12,22 @@ export const family = {
   })),
   revokeCare: (personId, caregiverId) => result(sb.from('fh_profile_care').delete()
     .eq('person_id', personId).eq('caregiver_id', caregiverId)),
-  createForPerson: ({ person_id, kind, title, occurred_at, intensity = null, details = {} }) =>
-    result(sb.rpc('fh_create_for_person', {
+  createForPerson: async ({ person_id, kind, title, occurred_at, intensity = null, details = {} }) => {
+    const save = strength => result(sb.rpc('fh_create_for_person', {
       p_person: person_id, p_kind: kind, p_title: title,
-      p_at: occurred_at, p_intensity: intensity, p_details: details,
-    })),
+      p_at: occurred_at, p_intensity: strength, p_details: details,
+    }))
+    try { return await save(intensity) } catch (error) {
+      // Ohne die Migration health_care_profiles verlangt die Datenbank eine Stärke und kennt 'note' nicht.
+      if (!error.message.includes('Ungültiger Gesundheitseintrag')) throw error
+      if (kind === 'note') throw new Error('Das habe ich noch nicht verstanden. Nenn kurz die Beschwerde und die Körperstelle.', { cause: error })
+      if (kind !== 'symptom' || intensity !== null) throw error
+      const id = await save(0)
+      try { await result(sb.from('fh_resources').update({ intensity: null }).eq('id', id).select().single()) }
+      catch (failed) { await sb.from('fh_resources').delete().eq('id', id); throw failed }
+      return id
+    }
+  },
   healthChat: async body => {
     const { data, error } = await sb.functions.invoke('family-chat', { body })
     if (error || !data) throw new Error('Atlas ist gerade nicht erreichbar.')
@@ -55,7 +66,12 @@ export const family = {
   revokeMyVideos: async recipient => result(sb.from('fh_video_shares')
     .delete().eq('owner_id',await uid()).eq('recipient_id',recipient)),
 
-  addPerson: async (name, kind) => result(sb.from('kv_persons').insert({ user_id: await uid(), name, fh_kind: kind }).select().single()),
+  addPerson: async (name, kind) => {
+    try { return await result(sb.from('kv_persons').insert({ user_id: await uid(), name, fh_kind: kind }).select().single()) } catch (error) {
+      if (error.message.includes('kv_persons_fh_kind_check')) throw new Error('Gemeinsame Profile sind noch nicht freigeschaltet.', { cause: error })
+      throw error
+    }
+  },
   members: () => result(sb.from('fh_members').select('*')),
   families: () => result(sb.from('fh_families').select('*')),
   createFamily: (name, displayName) => result(sb.rpc('fh_create_family', { p_name: name, p_display_name: displayName })),
