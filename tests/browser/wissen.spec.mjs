@@ -20,7 +20,7 @@ const picture = ([a, b]) => `<svg xmlns="http://www.w3.org/2000/svg" width="400"
 
 function world() {
   const state = { items: sample.map(item => ({ ...item })), writes: [], ai: [], calls: [], people: [{ owner_id: me, recipient_id: other }] }
-  state.answer = (path, method, body) => {
+  state.answer = (path, method, body, url) => {
     if (path.startsWith('/storage/v1/object/sign/kv-previews') && method === 'POST')
       return body.paths.map(p => ({ path: p, signedURL: `/object/sign/kv-previews/${p}?token=synthetic`, error: null }))
     if (path.startsWith('/storage/v1/object/sign/')) return { type: 'image/svg+xml', file: picture(state.items.find(i => path.endsWith(i.id)).colors) }
@@ -45,7 +45,10 @@ function world() {
     if (path === '/rest/v1/rpc/kv_find_url') { const found = state.items.find(i => i.url === body.p_url); return found ? { type: found.type, id: found.id } : null }
     if (path === '/functions/v1/knowledge-inbox') { state.items[0].title = 'Neues Suppenrezept'; return { results: [] } }
     if (path === '/functions/v1/family-admin') return { allowed: false }
-    if (path === '/rest/v1/kv_links' && method === 'GET') return state.links || []
+    if (path === '/rest/v1/kv_links' && method === 'GET') {
+      const part = (url.searchParams.get('url') || '').replace(/^ilike\.%|%$/g, '').replace(/\\(.)/g, '$1')
+      return (state.links || []).filter(row => row.url.includes(part))
+    }
     if (/^\/rest\/v1\/kv_(videos|links|notes|capture_keys)$/.test(path) && method !== 'GET') {
       state.writes.push({ path, method, body })
       if (method !== 'POST' || path.endsWith('keys')) return null
@@ -263,4 +266,17 @@ test('switching the account in another tab shows nothing of the previous person'
   release()
   await expect(page.getByText('Noch nichts gemerkt')).toBeVisible()
   await expect(page.locator('.tile')).toHaveCount(0)
+})
+
+test('deleting a video also removes its link with a tracking parameter in the middle', async ({ page }) => {
+  const state = world(), url = 'https://www.youtube.com/watch?v=synthetic&utm_source=share&t=30'
+  state.items[0].url = url
+  state.links = [{ id: id(72), url }, { id: id(73), url: 'https://www.youtube.com/watch?v=another&t=30' }]
+  await backend(page, state.answer)
+  await login(page)
+  await page.locator('.tile').filter({ hasText: state.items[0].title }).click()
+  page.on('dialog', dialog => dialog.accept())
+  await page.getByRole('button', { name: 'Löschen' }).click()
+  await expect(page.getByLabel('Wissen durchsuchen')).toBeVisible()
+  expect(state.writes.filter(w => w.method === 'DELETE').map(w => w.path)).toEqual(['/rest/v1/kv_links', '/rest/v1/kv_videos'])
 })

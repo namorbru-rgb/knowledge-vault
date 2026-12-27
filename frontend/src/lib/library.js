@@ -141,7 +141,8 @@ export async function change(item, patch) {
 export async function forget(item) {
   if (item.url) {
     const { data: { user } } = await sb.auth.getUser()
-    const key = urlKey(item.url), pattern = `%${key.replace(/[\\%_]/g, '\\$&')}%`
+    // Nur bis zum ersten Parameter vorfiltern: dazwischen entfernte Angaben stehen noch in der gespeicherten Adresse.
+    const key = urlKey(item.url), pattern = `%${key.split('?')[0].replace(/[\\%_]/g, '\\$&')}%`
     const same = await Promise.all([['kv_videos', api.deleteVideo], ['kv_links', api.deleteLink]].map(async ([table, remove]) => {
       const { data, error } = await sb.from(table).select('id,url').eq('user_id', user?.id).ilike('url', pattern)
       if (error) throw new Error(error.message)
