@@ -1,9 +1,9 @@
 require('dotenv').config({ path: __dirname + '/../../.env' });
 const axios = require('axios');
-const cheerio = require('cheerio');
 const OpenAI = require('openai');
 const supabase = require('../supabase');
 const { getEmbedding } = require('../embeddings');
+const { extractPage } = require('./pageText');
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
@@ -14,13 +14,7 @@ async function scrapeUrl(url) {
       headers: { 'User-Agent': 'Mozilla/5.0 (compatible; KnowledgeVault/1.0)' },
       maxRedirects: 5
     });
-    const $ = cheerio.load(response.data);
-    $('script, style, nav, footer, header, aside').remove();
-    const title = $('title').text().trim() || $('h1').first().text().trim();
-    const description = $('meta[name="description"]').attr('content') || '';
-    const mainText = $('main, article, .content, #content, body').first().text()
-      .replace(/\s+/g, ' ').trim().slice(0, 5000);
-    return { title, description, mainText };
+    return await extractPage(response.data);
   } catch (err) {
     console.error('Scrape error:', err.message);
     return { title: url, description: '', mainText: '' };

@@ -4,6 +4,14 @@
 // die Version hoch.
 export const changelog = [
   {
+    date: '2026-12-27',
+    title: 'Anmeldung repariert',
+    changes: [
+      'Anmeldung funktioniert wieder mit dem aktuellen Zugangsschlüssel der App',
+      'Fehlermeldung unterscheidet falsches Passwort von technischen Störungen',
+    ],
+  },
+  {
     date: '2026-10-14',
     title: 'Family Hub: kompakte Kacheln und klare Navigation',
     changes: [
