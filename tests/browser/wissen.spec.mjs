@@ -29,11 +29,13 @@ function world() {
     if (path === '/rest/v1/kv_mcp_shares') { if (method === 'POST') state.ai.push(body); if (method === 'DELETE') state.ai = []; return state.ai }
     if (path === '/rest/v1/rpc/kv_library') {
       state.calls.push(body)
+      if (body.p_owner && state.private?.includes(body.p_owner)) return { refused: 'Not shared' }
       const q = body.p_query.trim().toLowerCase()
       let items = state.items.filter(i => !q || `${i.title} ${i.excerpt}`.toLowerCase().includes(q))
       if (q === 'verspannt') items = [state.items[1]]
       if (q === 'rücken') items = [{ ...state.items[5], spoken: { start: 12, text: 'Bei Rückenschmerzen hilft Wärme und langsames Dehnen' } }]
       const topics = ['Rezepte', 'Gesundheit', 'Bewegung', 'Garten & Natur', 'Basteln', 'Haushalt'].map(name => ({ name, count: items.filter(i => i.topics.includes(name)).length })).filter(t => t.count)
+      if (body.p_owner) items = items.filter(i => i.mine === (body.p_owner === me))
       if (body.p_topic) items = items.filter(i => i.topics.includes(body.p_topic))
       return { total: items.length, has_more: false, fuzzy: false, topics, items }
     }
@@ -230,6 +232,14 @@ test('the app also works before the library migration is installed', async ({ pa
   await expect(page.locator('.reading').last()).toHaveText('Zuerst mischen. Dann backen.')
   await expect(page.getByRole('heading', { name: 'Themen' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Zurück' }).click()
+  const who = page.getByRole('group', { name: 'Wessen Wissen' })
+  await who.getByRole('button', { name: 'Tom' }).click()
+  await expect(page.locator('.tile')).toHaveCount(1)
+  await page.getByLabel('Wissen durchsuchen').fill('schulter')
+  await expect(page.getByText('Nichts zu «schulter» bei Tom gefunden')).toBeVisible()
+  await who.getByRole('button', { name: 'Alle' }).click()
+  await expect(page.locator('.tile')).toHaveCount(1)
+  await page.getByLabel('Wissen durchsuchen').fill('')
   await page.locator('.tile', { hasText: 'Kastanien' }).click()
   await expect(page.getByText('von Tom')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Löschen' })).toHaveCount(0)
@@ -279,4 +289,36 @@ test('deleting a video also removes its link with a tracking parameter in the mi
   await page.getByRole('button', { name: 'Löschen' }).click()
   await expect(page.getByLabel('Wissen durchsuchen')).toBeVisible()
   expect(state.writes.filter(w => w.method === 'DELETE').map(w => w.path)).toEqual(['/rest/v1/kv_links', '/rest/v1/kv_videos'])
+})
+
+test('the wall can be limited to one person, for browsing and searching', async ({ page }) => {
+  const state = world()
+  for (const item of state.items.filter(i => i.type === 'link' || i.title?.includes('Lavendel'))) Object.assign(item, { mine: false, owner_name: 'Tom' })
+  await backend(page, state.answer)
+  await login(page)
+  const who = page.getByRole('group', { name: 'Wessen Wissen' }), tiles = page.locator('.tile')
+  await expect(who.getByRole('button')).toHaveText(['Alle', 'Mara', 'Tom'])
+  await expect(who.getByRole('button', { name: 'Alle' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(tiles).toHaveCount(8)
+  await expect(tiles.filter({ has: page.locator('.tile-meta', { hasText: /Mara$/ }) })).toHaveCount(6)
+  await expect(tiles.filter({ has: page.locator('.tile-meta', { hasText: /Tom$/ }) })).toHaveCount(2)
+  await shot(page, 'wissen-personen')
+  await who.getByRole('button', { name: 'Tom' }).click()
+  await expect(tiles).toHaveCount(2)
+  await page.getByLabel('Wissen durchsuchen').fill('lavendel')
+  await expect(tiles).toHaveCount(1)
+  expect(state.calls.at(-1)).toMatchObject({ p_query: 'lavendel', p_owner: other })
+  // Coming back from an entry keeps the chosen person.
+  await tiles.click()
+  await page.getByRole('button', { name: 'Zurück' }).click()
+  await expect(who.getByRole('button', { name: 'Tom' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(tiles).toHaveCount(1)
+  await page.getByLabel('Wissen durchsuchen').fill('')
+  await who.getByRole('button', { name: 'Mara' }).click()
+  await expect(tiles).toHaveCount(6)
+  // Someone who does not share is simply empty, not an error.
+  state.private = [other]
+  await who.getByRole('button', { name: 'Tom' }).click()
+  await expect(page.getByText('Von Tom ist hier noch nichts')).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
 })

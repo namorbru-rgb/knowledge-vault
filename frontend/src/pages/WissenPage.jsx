@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import HubIcon from '../components/HubIcon'
 import Highlight from '../components/Highlight'
 import AiPrompt from '../components/AiPrompt'
+import { family } from '../lib/family'
 import { library, accountEpoch, onLibraryChange, pictureKey, pictures, sourceName, titleOf, topicHue } from '../lib/library'
 
 // Merkt sich Suche, Ergebnisse und Position, damit «Zurück» am selben Ort landet.
@@ -17,11 +18,18 @@ function useColumns() {
   return columns
 }
 
+/** Wessen Wissen es gibt: zuerst das eigene, dann das der Familie. Allein braucht es keine Auswahl. */
+async function loadPeople() {
+  const [own, members] = await Promise.all([family.userId(), family.members()])
+  const people = members.filter(m => m.user_id).map(m => ({ id: m.user_id, name: m.display_name, mine: m.user_id === own }))
+  return people.length > 1 ? people.sort((a, b) => b.mine - a.mine || a.name.localeCompare(b.name)) : []
+}
+
 function Tile({ item, image, query }) {
   const [broken, setBroken] = useState(false)
   const title = titleOf(item)
   const picture = image && !broken
-  const meta = [item.type === 'note' ? 'Notiz' : item.type === 'photo' ? 'Foto' : sourceName(item.url), !item.mine && item.owner_name].filter(Boolean).join(' · ')
+  const meta = [item.type === 'note' ? 'Notiz' : item.type === 'photo' ? 'Foto' : sourceName(item.url), item.owner_name].filter(Boolean).join(' · ')
   const spoken = item.spoken && <p className="tile-spoken">Im Video gesagt: «<Highlight text={item.spoken.text} query={query} />»</p>
   return <Link className="tile" to={`/wissen/${item.type}/${item.id}${query ? `?q=${encodeURIComponent(query)}` : ''}`}>
     {picture ? <>
@@ -29,7 +37,7 @@ function Tile({ item, image, query }) {
         <img src={image} alt="" loading="lazy" onError={() => setBroken(true)} />
         {item.type === 'video' && <span className="tile-play"><svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2 0.500v11l9-5.500z" /></svg></span>}
       </div>
-      <div className="tile-body"><h3><Highlight text={title} query={query} /></h3>{!item.mine && <p className="tile-meta mt-1">{item.owner_name}</p>}{spoken}</div>
+      <div className="tile-body"><h3><Highlight text={title} query={query} /></h3>{item.owner_name && <p className="tile-meta mt-1">{item.owner_name}</p>}{spoken}</div>
     </> : <div className="tile-text" style={{ '--h': topicHue(item.topics) }}>
       <h3><Highlight text={title} query={query} /></h3>
       {item.excerpt && item.excerpt.trim() !== title && !spoken && <p><Highlight text={item.excerpt} query={query} /></p>}
@@ -45,6 +53,8 @@ export default function WissenPage() {
   const epoch = useRef(accountEpoch).current
   const [query, setQuery] = useState(start?.query || '')
   const [topic, setTopic] = useState(start?.topic || null)
+  const [owner, setOwner] = useState(start?.owner || null)
+  const [people, setPeople] = useState(start?.people || [])
   const [result, setResult] = useState(start?.result || empty)
   const [shownQuery, setShownQuery] = useState(start?.query || '')
   const [images, setImages] = useState({})
@@ -53,11 +63,11 @@ export default function WissenPage() {
   const run = useRef(0), first = useRef(true), more = useRef(null), loadingMore = useRef(false)
   const columns = useColumns()
 
-  const fetchList = useCallback(async (text, chosen) => {
+  const fetchList = useCallback(async (text, chosen, person) => {
     const ticket = ++run.current
     setLoading(true); setError('')
     try {
-      const data = await library.list({ query: text, topic: chosen })
+      const data = await library.list({ query: text, topic: chosen, owner: person })
       if (ticket === run.current) { setResult({ ...empty, ...data }); setShownQuery(text) }
     } catch (e) { if (ticket === run.current) setError(e.message) }
     finally { if (ticket === run.current) setLoading(false) }
@@ -67,13 +77,14 @@ export default function WissenPage() {
   useEffect(() => {
     if (first.current) {
       first.current = false
-      if (start) { requestAnimationFrame(() => window.scrollTo(0, start.scroll)); if (start.stale) fetchList(query, topic); return }
-      fetchList(query, topic); return
+      if (start) { requestAnimationFrame(() => window.scrollTo(0, start.scroll)); if (start.stale) fetchList(query, topic, owner); return }
+      fetchList(query, topic, owner); return
     }
-    const wait = setTimeout(() => { window.scrollTo(0, 0); fetchList(query, topic) }, 250)
+    const wait = setTimeout(() => { window.scrollTo(0, 0); fetchList(query, topic, owner) }, 250)
     return () => clearTimeout(wait)
-  }, [query, topic]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => onLibraryChange(() => fetchList(query, topic)), [query, topic, fetchList])
+  }, [query, topic, owner]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => onLibraryChange(() => fetchList(query, topic, owner)), [query, topic, owner, fetchList])
+  useEffect(() => { let alive = true; loadPeople().then(found => alive && setPeople(found)).catch(() => {}); return () => { alive = false } }, [])
 
   // Bilder zu neuen Einträgen holen; die Adressen sind einen Tag gültig.
   useEffect(() => {
@@ -84,12 +95,12 @@ export default function WissenPage() {
   }, [result.items])
 
   const state = useRef(null)
-  state.current = { query, topic, result }
+  state.current = { query, topic, owner, people, result }
   useEffect(() => {
     let scroll = window.scrollY
     const note = () => { if (window.location.pathname.replace(/\/$/, '') === '/knowledge-vault') scroll = window.scrollY }
     window.addEventListener('scroll', note, { passive: true })
-    return () => { window.removeEventListener('scroll', note); remembered = state.current.result.items.length ? { ...state.current, scroll, epoch } : null }
+    return () => { window.removeEventListener('scroll', note); remembered = state.current.result.items.length || state.current.owner ? { ...state.current, scroll, epoch } : null }
   }, [])
 
   const loadMore = useCallback(async () => {
@@ -97,8 +108,8 @@ export default function WissenPage() {
     loadingMore.current = true
     const ticket = run.current
     try {
-      const { result: now, query: text, topic: chosen } = state.current
-      const data = await library.list({ query: text, topic: chosen, offset: now.items.length })
+      const { result: now, query: text, topic: chosen, owner: person } = state.current
+      const data = await library.list({ query: text, topic: chosen, owner: person, offset: now.items.length })
       if (ticket === run.current) setResult(old => {
         const have = new Set(old.items.map(item => item.id))
         return { ...old, has_more: data.has_more, items: [...old.items, ...data.items.filter(item => !have.has(item.id))] }
@@ -114,6 +125,7 @@ export default function WissenPage() {
 
   const wall = Array.from({ length: columns }, (_, c) => result.items.filter((_, i) => i % columns === c))
   const searching = !!shownQuery.trim()
+  const person = people.find(p => p.id === owner)
   return <div className="wissen">
     <h1 className="sr-only">Wissen</h1>
     <div className="wissen-top">
@@ -122,20 +134,23 @@ export default function WissenPage() {
         <input type="search" enterKeyHint="search" autoComplete="off" aria-label="Wissen durchsuchen" placeholder="Suchen, z. B. Rücken" value={query} onChange={event => setQuery(event.target.value)} />
         {query && <button type="button" aria-label="Suche löschen" onClick={() => setQuery('')}><HubIcon name="close" /></button>}
       </form>
+      {people.length > 0 && <div className="wissen-people" role="group" aria-label="Wessen Wissen">
+        {[{ id: null, name: 'Alle' }, ...people].map(p => <button key={p.id || 'alle'} aria-pressed={owner === p.id} onClick={() => setOwner(p.id)}>{p.name}</button>)}
+      </div>}
       {(result.topics.length > 0 || topic) && <div className="wissen-chips" role="group" aria-label="Themen">
         <button className="chip" aria-pressed={!topic} onClick={() => setTopic(null)}>Alles</button>
         {[...(topic && !result.topics.some(t => t.name === topic) ? [{ name: topic, count: 0 }] : []), ...result.topics].map(t =>
           <button key={t.name} className="chip" aria-pressed={topic === t.name} onClick={() => setTopic(topic === t.name ? null : t.name)}>{t.name}<small>{t.count}</small></button>)}
       </div>}
     </div>
-    {!searching && !topic && <AiPrompt />}
-    {error && <div role="alert" className="hub-feedback-error mt-3 flex items-center justify-between gap-3"><span>{error}</span><button className="font-semibold min-h-[44px]" onClick={() => fetchList(query, topic)}>Neu laden</button></div>}
+    {!searching && !topic && !owner && <AiPrompt />}
+    {error && <div role="alert" className="hub-feedback-error mt-3 flex items-center justify-between gap-3"><span>{error}</span><button className="font-semibold min-h-[44px]" onClick={() => fetchList(query, topic, owner)}>Neu laden</button></div>}
     {searching && !loading && result.total > 0 && <p className="text-sm text-muted mt-2" role="status">{result.fuzzy ? `Nichts Genaues zu «${shownQuery}». Das kommt dem am nächsten:` : `${result.total} Treffer zu «${shownQuery}»`}</p>}
     {loading && !result.items.length ? <div className="wall" aria-label="Lädt">{Array.from({ length: columns }, (_, c) => <div key={c}>{[220, 160, 240].map((height, i) => <div key={i} className="skeleton" style={{ height: height + (c % 2) * 30 }} />)}</div>)}</div>
       : result.items.length ? <div className="wall" style={{ opacity: loading ? .55 : 1 }}>{wall.map((column, c) => <div key={c}>{column.map(item => <Tile key={item.id} item={item} image={images[pictureKey(item)]} query={shownQuery} />)}</div>)}</div>
       : !error && !loading && <div className="text-center py-16 px-6 text-muted">
-        <p className="text-fg font-semibold text-lg">{searching ? `Nichts zu «${shownQuery}» gefunden` : topic ? 'Hier ist noch nichts' : 'Noch nichts gemerkt'}</p>
-        <p className="mt-2">{searching ? 'Versuch es mit einem anderen oder kürzeren Wort.' : 'Tippe unten auf das Plus und füge einen Link ein.'}</p>
+        <p className="text-fg font-semibold text-lg">{searching ? `Nichts zu «${shownQuery}» ${person ? `bei ${person.name} ` : ''}gefunden` : topic ? 'Hier ist noch nichts' : person && !person.mine ? `Von ${person.name} ist hier noch nichts` : 'Noch nichts gemerkt'}</p>
+        <p className="mt-2">{searching ? 'Versuch es mit einem anderen oder kürzeren Wort.' : person && !person.mine ? `Sobald ${person.name} etwas merkt und mit dir teilt, erscheint es hier.` : 'Tippe unten auf das Plus und füge einen Link ein.'}</p>
       </div>}
     {result.has_more && <div ref={more} className="py-8 text-center"><button className="hub-secondary-button" onClick={loadMore}>Mehr anzeigen</button></div>}
   </div>

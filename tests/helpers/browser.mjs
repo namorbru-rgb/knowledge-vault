@@ -17,6 +17,7 @@ export async function backend(page, answer) {
     else if (url.pathname === '/auth/v1/user') data = user
     else data = await answer(url.pathname, request.method(), body, url)
     if (data?.missing) return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ code: 'PGRST202', message: 'Could not find the function' }) })
+    if (data?.refused) return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: '42501', message: data.refused }) })
     if (data?.file) return route.fulfill({ status: 200, contentType: data.type, body: data.file })
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data === undefined ? [] : data) })
   })

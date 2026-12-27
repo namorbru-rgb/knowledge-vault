@@ -5,6 +5,15 @@
 export const changelog = [
   {
     date: '2026-12-27',
+    title: 'Wissen nach Person',
+    changes: [
+      'Unter der Suche wählst du, ob du alles oder nur das Wissen einer Person siehst',
+      'Die Auswahl gilt auch für die Suche',
+      'Auf jeder Karte steht, von wem der Eintrag ist',
+    ],
+  },
+  {
+    date: '2026-12-27',
     title: 'Passwörter mit 1Password',
     changes: [
       'Unter «Mehr» öffnet «Passwörter» euer 1Password, mit kurzer Anleitung zum Einrichten',

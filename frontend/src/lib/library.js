@@ -10,11 +10,13 @@ export const topicHue = topics => HUES[topics?.[0]] ?? 160
 
 const failed = () => new Error('Dein Wissen konnte nicht geladen werden. Bitte nochmals versuchen.')
 let installed = null // Ist die Datenbank-Erweiterung da? Wird bei jedem Start neu geprüft.
-/** Nutzt die Erweiterung, sonst die bisherige Datenbank. */
-async function call(fn, args, fallback) {
+const nothing = { items: [], topics: [], total: 0, has_more: false, fuzzy: false }
+/** Nutzt die Erweiterung, sonst die bisherige Datenbank. `notShared` gilt, wenn die Person ihr Wissen nicht teilt. */
+async function call(fn, args, fallback, notShared) {
   if (installed !== false) {
     const { data, error } = await sb.rpc(fn, args)
     if (!error) { installed = true; return data }
+    if (notShared && error.message === 'Not shared') return notShared
     if (error.code !== 'PGRST202') throw failed()
     installed = false
   }
@@ -22,7 +24,7 @@ async function call(fn, args, fallback) {
 }
 export const library = {
   list: ({ query = '', topic = null, owner = null, offset = 0 } = {}) =>
-    call('kv_library', { p_query: query, p_topic: topic, p_owner: owner, p_limit: 30, p_offset: offset }, () => before.list(query, offset)),
+    call('kv_library', { p_query: query, p_topic: topic, p_owner: owner, p_limit: 30, p_offset: offset }, () => before.list(query, offset, owner), owner && nothing),
   item: (type, id) => call('kv_library_item', { p_type: type, p_id: id }, () => before.item(type, id)),
   isInstalled: async () => { await call('kv_find_url', { p_url: 'https://example.com/' }, () => null); return installed },
 }
