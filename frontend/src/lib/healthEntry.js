@@ -1,5 +1,5 @@
 // Übersetzt einen verstandenen Eintrag (Chat oder Satzerkennung) in das Format der Datenbank.
-import { buildSymptomPeriod } from './symptomPeriod.js'
+import { buildSymptomPeriod, localCalendarDay } from './symptomPeriod.js'
 
 const localIso = (day, time) => {
   const at = new Date(`${day}T${time}`)
@@ -25,7 +25,10 @@ export function entryRecord(entry, said = '', now = new Date()) {
   return { kind, title: entry.title, occurred_at: localIso(entry.from_date, entry.time || '08:00'), intensity: null, details }
 }
 
-export function entryChange(row, change, now = new Date()) {
+export function entryChange(row, requested, now = new Date()) {
+  const change = { ...requested }
+  // Was schon war, kann nicht in der Zukunft beginnen. Termine und Aufgaben schon.
+  if (['symptom', 'note'].includes(row.kind) && change.from_date > localCalendarDay(now)) delete change.from_date
   const patch = { details: { ...row.details } }
   if (change.title) patch.title = change.title
   if (change.intensity !== undefined) patch.intensity = change.intensity
@@ -39,6 +42,11 @@ export function entryChange(row, change, now = new Date()) {
     delete patch.details.end_at
     patch.occurred_at = range.occurred_at
     Object.assign(patch.details, range.details)
+  }
+  if (row.kind !== 'symptom' && (change.from_date || change.time)) {
+    const old = new Date(row.occurred_at)
+    patch.occurred_at = localIso(change.from_date || localCalendarDay(old), change.time || old.toTimeString().slice(0, 5))
+    if (change.time) delete patch.details.all_day
   }
   return patch
 }

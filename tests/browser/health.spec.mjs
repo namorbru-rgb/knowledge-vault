@@ -113,6 +113,7 @@ test('overview of a cared-for person: state, tasks, what belongs together, histo
     row('v2',care,'visit','Kontrolle',day(9),{case_id:'case'}),
     row('s1',care,'symptom','Schmerzen im Knie (links)',day(-3),{body_region:'Knie',side:'links',period:{from_date:isoDay(-3),to_date:null,precision:'day',ongoing:true}}),
     row('n1',care,'note','Ruhige Nacht',day(-1)),
+    row('m1',care,'medication','Testmittel',day(-5),{dosage:'1 Tablette',slots:['08:00']}),
     row('t1',care,'reminder','Formular abschicken',day(-2),{todo:true,all_day:true}),
   ]
   await open(page,rows)
@@ -127,6 +128,12 @@ test('overview of a cared-for person: state, tasks, what belongs together, histo
   await upcoming.getByRole('checkbox',{name:/Formular abschicken/}).click()
   await expect(upcoming).not.toContainText('Formular abschicken')
   expect(rows.find(r=>r.id==='t1').details.done).toBe(true)
+  await page.getByText('Medikamente verwalten').click()
+  const managed=page.locator('details',{has:page.getByText('Medikamente verwalten')})
+  await managed.getByRole('button',{name:/Testmittel/}).click()
+  page.once('dialog',dialog=>dialog.accept())
+  await managed.getByRole('button',{name:'Löschen'}).click()
+  await expect(managed).toHaveCount(0)
   const cases=page.getByRole('region',{name:'Was gehört zusammen?'})
   await cases.getByRole('button',{name:/Testfall Hüfte/}).click()
   await expect(cases).toContainText('Erstes Gespräch')

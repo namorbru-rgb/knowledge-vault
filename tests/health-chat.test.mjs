@@ -55,3 +55,15 @@ test('Aufnahme wird gültiges WAV', () => {
   assert.equal(wav.length, 50)
   assert.equal(new DataView(wav.buffer).getInt16(46, true), 32767)
 })
+test('Termine lassen sich im Gespräch verschieben, Beschwerden nicht in die Zukunft', () => {
+  const now = new Date(2026, 11, 27, 12)
+  const [change] = answer({ antwort: 'Verschoben.', aenderungen: [{ nr: 1, von: '2027-01-15', uhrzeit: '10:30' }] }).change
+  assert.deepEqual(change, { nr: 1, from_date: '2027-01-15', time: '10:30' })
+  const visit = entryRecord({ kind: 'visit', title: 'Kontrolle', from_date: '2027-01-13' }, '', now)
+  const moved = entryChange(visit, change, now)
+  assert.equal(new Date(moved.occurred_at).getTime(), new Date(2027, 0, 15, 10, 30).getTime())
+  assert.equal(moved.details.all_day, undefined)
+  assert.equal(new Date(entryChange(visit, { nr: 1, from_date: '2027-01-20' }, now).occurred_at).getTime(), new Date(2027, 0, 20, 8).getTime())
+  const cough = entryRecord({ title: 'Husten', from_date: '2026-12-26', ongoing: true }, '', now)
+  assert.equal(entryChange(cough, { nr: 1, from_date: '2027-01-15' }, now).occurred_at, undefined)
+})

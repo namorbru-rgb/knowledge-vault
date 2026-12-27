@@ -43,7 +43,7 @@ Antworte nur mit JSON:
  "antwort": "…",
  "profil": "Name aus der Liste",
  "eintraege": [{"art": "beschwerde|befinden|arzttermin|untersuchung|aufgabe", "titel": "kurz, z. B. Kribbeln an der Lippe", "stelle": "eine aus: ${REGIONS.join(', ')} oder null", "seite": "links|rechts|null", "staerke": "0 bis 10 nur wenn gesagt (leicht 2, mittel 5, stark 8), sonst null", "von": "JJJJ-MM-TT", "bis": "JJJJ-MM-TT oder null", "dauert_an": true, "uhrzeit": "HH:MM nur wenn gesagt, sonst null", "notiz": "zusätzliche Angaben oder leer", "vorfall": "Nummer des offenen Vorfalls, wenn es klar dazu gehört, sonst null"}],
- "aenderungen": [{"nr": 1, "loeschen": false, "titel": "…", "staerke": 5, "von": "…", "bis": null, "dauert_an": true, "notiz": "…"}]}
+ "aenderungen": [{"nr": 1, "loeschen": false, "titel": "…", "staerke": 5, "von": "…", "bis": null, "dauert_an": true, "uhrzeit": "HH:MM", "notiz": "…"}]}
 In aenderungen nur Felder nennen, die sich ändern. Befinden ist, wie es jemandem allgemein geht (geschlafen, gegessen, Stimmung). Aufgabe ist etwas, das noch zu tun ist.`
 }
 
@@ -84,7 +84,9 @@ export function readAnswer(output, { persons, personId, cases, entries, today })
     const patch = { nr }
     if (text(c.titel, 200)) patch.title = text(c.titel, 200)
     if (c.staerke !== null && c.staerke !== undefined && c.staerke !== '' && Number.isInteger(Number(c.staerke)) && Number(c.staerke) >= 0 && Number(c.staerke) <= 10) patch.intensity = Number(c.staerke)
-    if (day(c.von) && c.von <= today) patch.from_date = c.von
+    // Termine dürfen in der Zukunft liegen. Bei Beschwerden prüft die App das Datum anhand des Eintrags.
+    if (day(c.von)) patch.from_date = c.von
+    if (TIME.test(c.uhrzeit ?? '')) patch.time = c.uhrzeit
     if (day(c.bis) && c.bis <= today) patch.to_date = c.bis
     if (typeof c.dauert_an === 'boolean') patch.ongoing = c.dauert_an
     if (typeof c.notiz === 'string' && c.notiz.trim()) patch.notes = c.notiz.trim().slice(0, 1500)

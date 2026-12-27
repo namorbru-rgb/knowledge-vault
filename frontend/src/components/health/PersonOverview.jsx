@@ -104,6 +104,7 @@ export default function PersonOverview({ person, isSelf, rows, view, intakeEvent
   const openCases = view.cases.filter(c => isOpenCase(c.row) && (!chosen || chosen.rows.includes(c.row)))
   const history = view.timeline.filter(r => inFilter(r, filter))
   const age = view.latest ? daysSince(entryDay(view.latest)) : null
+  const medications = rows.filter(r => r.kind === 'medication')
   const heading = isSelf ? 'So geht es dir' : `So geht es ${person.name}`
 
   return <>
@@ -135,6 +136,11 @@ export default function PersonOverview({ person, isSelf, rows, view, intakeEvent
     </section>
 
     <Upcoming view={view} person={person} intakeEvents={intakeEvents} health={health} />
+
+    {medications.length > 0 && <details className="hub-card">
+      <summary className="cursor-pointer text-lg font-semibold">Medikamente verwalten</summary>
+      {medications.map(row => <EntryCard key={row.id} row={row} health={health} />)}
+    </details>}
 
     {view.cases.length > 0 && <section className="hub-card" aria-labelledby="cases-heading">
       <h2 id="cases-heading" className="text-lg font-semibold">Was gehört zusammen?</h2>
