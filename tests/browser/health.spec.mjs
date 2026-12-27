@@ -7,7 +7,7 @@ const jwt=`${b64({alg:'HS256',typ:'JWT'})}.${b64({sub:me,exp:Math.floor(Date.now
 const day=offset=>{ const d=new Date(); d.setDate(d.getDate()+offset); d.setHours(9,0,0,0); return d.toISOString() }
 const isoDay=offset=>{ const d=new Date(day(offset)); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` }
 
-async function open(page, rows, chat = null, legacy = false, limited = false) {
+async function open(page, rows, chat = null, legacy = false, limited = false, records = null) {
   let next=1
   await page.route('https://**/*', async route => {
     const request=route.request(), url=new URL(request.url()), path=url.pathname, method=request.method()
@@ -23,6 +23,7 @@ async function open(page, rows, chat = null, legacy = false, limited = false) {
     }
     else if (path==='/rest/v1/fh_members') data=[{family_id:'f',user_id:me,display_name:'Test A',role:'admin'}]
     else if (path==='/rest/v1/rpc/fh_selectable_profiles') data=[{id:self,profile_owner_id:me,name:'Anna',fh_kind:'self'},{id:care,profile_owner_id:me,name:'Berta',fh_kind:'care'}]
+    else if (path==='/rest/v1/rpc/fh_care_records') data=records
     else if (path==='/rest/v1/rpc/fh_create_for_person') {
       const b=request.postDataJSON()
       // Stand der Datenbank vor health_care_profiles: Stärke ist Pflicht, 'note' unbekannt.
@@ -197,4 +198,31 @@ test('a voice message reaches the chat service as WAV and is saved', async ({ pa
   expect(wav.subarray(44).some(byte=>byte!==0)).toBe(true)
   if (process.env.HUB_TEST_OUT) await writeFile(process.env.HUB_TEST_OUT,wav)
   expect(rows.map(r=>r.title)).toEqual(['Husten'])
+})
+
+test('linked records of a care profile appear by themselves, dated and read-only', async ({ page }) => {
+  const records={ summary:{text:'Erfundene Zusammenfassung.',updated_at:day(-45)},
+    entries:[{id:'med_events:1',kind:'examination',title:'Erfundenes Röntgen',notes:'Alles unauffällig.',body_region:null,occurred_at:day(-2),uncertain:false,created_at:day(-1)}],
+    labs:[{name:'Testwert',value:'5',unit:'mg/l',status:'H',reference:'0–4',at:day(-3),checked:true},{name:'Fotowert',value:'7',unit:'%',at:day(-200),checked:false}],
+    medications:[{name:'Testmittel',dosage:'1 Tablette',active:true,recorded_at:day(-90)}],
+    files:[{path:'private/test/Bericht_Test.pdf',name:'Bericht_Test.pdf',added_at:day(-5)}] }
+  await open(page,[],null,false,false,records)
+  await expect(page.getByRole('region',{name:'Unterlagen'})).toHaveCount(0)
+  await page.getByRole('button',{name:'Berta',exact:true}).click()
+  const box=page.getByRole('region',{name:'Unterlagen'}), history=page.getByRole('region',{name:'Was war wann?'})
+  await expect(box).toContainText('Erfundene Zusammenfassung.')
+  await expect(box.getByText('kann überholt sein').first()).toBeVisible()
+  await box.getByText('Laborwerte').click()
+  await expect(box).toContainText('Testwert: 5 mg/l (hoch)')
+  await box.getByText('Medikamente laut Akte').click()
+  await expect(box).toContainText('kein aktueller Medikamentenplan')
+  await box.getByText('Dateien').click()
+  await expect(box.getByRole('button',{name:/Bericht Test/})).toBeVisible()
+  await page.screenshot({path:'test-results/health-records.png',fullPage:true})
+  await history.getByRole('button',{name:/Erfundenes Röntgen/}).click()
+  await expect(history).toContainText('Quelle: Unterlagen in Supabase')
+  await expect(history.getByRole('button',{name:/Löschen|Änderung speichern/})).toHaveCount(0)
+  records.entries.push({...records.entries[0],id:'med_events:2',title:'Neu dazugekommen'})
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+  await expect(history).toContainText('Neu dazugekommen')
 })
