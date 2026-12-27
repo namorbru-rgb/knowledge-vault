@@ -109,6 +109,15 @@ needs her chosen address. Children remain profiles under a caregiver, without lo
   `kv_capture_keys`) lets a Shortcut add one link or note. It can never read.
 - `kv_capture`, `kv_preview_claim` and `kv_preview_save` are for the service role only.
 
+## Verträge & Fristen
+
+One area for insurance, contracts, running costs, tax and accounting deadlines:
+`fh_resources.kind = 'contract'`, page `/vertraege`. `expires_on` is the next deadline,
+`details` holds category, provider, number, amount (CHF), interval and notes. Entries
+belong to the own profile and are shared through `fh_grants` like everything else.
+Health views leave them out. Migration `20261227180000_contracts.sql` must be live
+before the frontend that uses it.
+
 ## Reminders, AI and API operation
 
 Health supports symptoms/intensity/timeline, cases, visits, hospitalisations,

@@ -5,6 +5,15 @@
 export const changelog = [
   {
     date: '2026-12-27',
+    title: 'Neu: Verträge & Fristen',
+    changes: [
+      'Versicherungen, Abos, laufende Kosten und Steuern an einem Ort, unter «Mehr»',
+      'Du siehst, was alles zusammen im Jahr und im Monat kostet',
+      'Fristen stehen im Kalender, die Erinnerung kommt 30, 7 und 1 Tag vorher',
+    ],
+  },
+  {
+    date: '2026-12-27',
     title: 'Gesundheit: Berichtigen in eigenen Worten',
     changes: [
       '«Es ist links, nicht rechts» berichtigt den bestehenden Vorfall samt verbundenen Einträgen',

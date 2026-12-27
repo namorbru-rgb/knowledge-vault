@@ -7,6 +7,7 @@ import { getInitialTheme, setTheme } from '../lib/theme'
 
 const areas = [
   { to: '/documents', icon: 'documents', name: 'Dokumente', text: 'Ausweise, Berichte und Rechnungen' },
+  { to: '/vertraege', icon: 'contracts', name: 'Verträge & Fristen', text: 'Versicherungen, Kosten und Steuern' },
   { to: '/family', icon: 'family', name: 'Familie', text: 'Wer sieht was, Profile und Passwörter' },
 ]
 const extras = [

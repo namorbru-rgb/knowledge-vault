@@ -7,12 +7,13 @@ test('calendar shows appointments and document expiry, sorted, without other hea
   const rows = [
     { id:'d', kind:'document', title:'Pass', expires_on:'2027-01-05', occurred_at:'2026-01-01T00:00:00Z', details:{} },
     { id:'x', kind:'document', title:'Ohne Ablauf', expires_on:null, occurred_at:'2027-01-05T00:00:00Z', details:{} },
+    { id:'c', kind:'contract', title:'Hausrat', expires_on:'2027-01-06', occurred_at:'2026-01-01T00:00:00Z', details:{} },
     { id:'s', kind:'symptom', title:'Privat', occurred_at:eventStart('2027-01-05','07:00'), details:{} },
     { id:'b', kind:'visit', title:'Zahnarzt', occurred_at:eventStart('2027-01-05','14:30'), details:{} },
     { id:'a', kind:'reminder', title:'Ferien', occurred_at:eventStart('2027-01-04',''), details:{ all_day:true } },
   ]
   assert.deepEqual(calendarEntries(rows).map(e => [e.day,e.time,e.title]), [
-    ['2027-01-04','','Ferien'], ['2027-01-05','','Pass läuft ab'], ['2027-01-05','14:30','Zahnarzt'],
+    ['2027-01-04','','Ferien'], ['2027-01-05','','Pass läuft ab'], ['2027-01-05','14:30','Zahnarzt'], ['2027-01-06','','Frist: Hausrat'],
   ])
 })
 test('month grid starts on Monday and covers the whole month', () => {

@@ -26,7 +26,8 @@ export default function HealthPage() {
       family.resources(), family.selectableProfiles(), family.members(),
       family.grants(), family.doses(), family.refs(), family.userId(),
     ])
-    setData({ rows, persons, members, grants, doses, refs, userId })
+    // Verträge haben ihre eigene Seite und gehören nicht in die Gesundheit.
+    setData({ rows: rows.filter(r => r.kind !== 'contract'), persons, members, grants, doses, refs, userId })
     setPersonId(current => (persons.some(p => p.id === current) ? current
       : persons.find(p => p.profile_owner_id === userId && p.fh_kind === 'self')?.id || persons[0]?.id || ''))
   }

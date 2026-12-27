@@ -12,6 +12,8 @@ export function calendarEntries(resources) {
       entries.push({ id: row.id, day: dayKey(at), time: allDay ? '' : `${pad(at.getHours())}:${pad(at.getMinutes())}`, title: row.title, type: row.kind, row })
     } else if (row.kind === 'document' && row.expires_on) {
       entries.push({ id: `${row.id}:expiry`, day: row.expires_on, time: '', title: `${row.title} läuft ab`, type: 'expiry', row })
+    } else if (row.kind === 'contract' && row.expires_on) {
+      entries.push({ id: `${row.id}:expiry`, day: row.expires_on, time: '', title: `Frist: ${row.title}`, type: 'expiry', row })
     }
   }
   return entries.sort((a, b) => a.day.localeCompare(b.day) || a.time.localeCompare(b.time) || a.title.localeCompare(b.title))
