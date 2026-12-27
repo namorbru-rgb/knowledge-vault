@@ -4,6 +4,7 @@ const paths = {
   health: ['M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z', 'M4 12h4l2-4 4 8 2-4h4'],
   documents: ['M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z', 'M14 2v6h6', 'M8 13h8M8 17h5'],
   contracts: ['M6 3h12v18l-3-2-3 2-3-2-3 2z', 'M9 8h6M9 12h6'],
+  key: ['M11.500 11.500 20 3', 'm16 7 3 3'],
   calendar: ['M4 5h16v16H4z', 'M4 10h16M8 3v4M16 3v4'],
   family: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M16 3a4 4 0 0 1 0 8', 'M22 21v-2a4 4 0 0 0-3-3.9'],
   videos: ['M3 5h13v14H3z', 'm16 10 5-3v10l-5-3'],
@@ -33,6 +34,7 @@ export default function HubIcon({ name, className = '' }) {
     {name === 'family' && <circle cx="9" cy="7" r="4" />}
     {name === 'search' && <circle cx="10.5" cy="10.5" r="6.5" />}
     {['settings', 'sun'].includes(name) && <circle cx="12" cy="12" r="4" />}
+    {name === 'key' && <circle cx="8" cy="15" r="5" />}
     {name === 'photos' && <circle cx="8" cy="7" r="1" />}
   </svg>
 }

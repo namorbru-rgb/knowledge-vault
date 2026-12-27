@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import HubIcon from '../components/HubIcon'
 import { family, localDay } from '../lib/family'
+import { appLink, parseItemLink } from '../lib/onepassword'
 import { byDeadline, categories, daysUntil, deadlineText, intervals, money, nextDeadline, parseAmount, yearlyCost } from '../lib/contracts'
 
-const empty = { title: '', category: 'insurance', provider: '', number: '', amount: '', interval: 'yearly', deadline: '', notes: '', shared: true }
+const empty = { title: '', category: 'insurance', provider: '', number: '', amount: '', interval: 'yearly', deadline: '', notes: '', onepassword: '', shared: true }
 const date = day => new Date(`${day}T12:00`).toLocaleDateString('de-CH')
 
 export default function ContractsPage() {
@@ -46,7 +48,7 @@ export default function ContractsPage() {
     const d = row.details
     setError(''); setSuccess('')
     setForm({ ...empty, id: row.id, own: row.owner_id === userId, title: row.title, category: d.category, provider: d.provider || '', number: d.number || '',
-      amount: d.amount == null ? '' : String(d.amount), interval: d.interval, deadline: row.expires_on || '', notes: d.notes || '',
+      amount: d.amount == null ? '' : String(d.amount), interval: d.interval, deadline: row.expires_on || '', notes: d.notes || '', onepassword: d.onepassword || '',
       shared: grants.some(g => g.resource_id === row.id) })
   }
   async function run(action, done) {
@@ -61,7 +63,7 @@ export default function ContractsPage() {
       const patch = {
         title: form.title.trim(), expires_on: deadline,
         details: { ...before?.details, category: form.category, provider: form.provider.trim(), number: form.number.trim(),
-          amount: parseAmount(form.amount), interval: form.interval, notes: form.notes.trim(),
+          amount: parseAmount(form.amount), interval: form.interval, notes: form.notes.trim(), onepassword: parseItemLink(form.onepassword),
           // Ursprünglicher Tag im Monat; ein neu gewähltes Datum setzt ihn neu.
           day_of_month: deadline && (before?.expires_on === deadline && before.details.day_of_month || Number(deadline.slice(8))) },
       }
@@ -113,10 +115,12 @@ export default function ContractsPage() {
       </div>
       <label className="hub-label">Nächste Frist (optional)<input className="hub-input" type="date" value={form.deadline} onChange={set('deadline')} />
         <small className="block font-normal text-muted mt-1">Kündigen, zahlen oder einreichen bis. Mit eingeschalteten Mitteilungen erinnert die App 30, 7 und 1 Tag vorher.</small></label>
-      <details className="hub-more" open={form.id && (form.provider || form.number || form.notes) ? true : undefined}><summary>Anbieter, Nummer, Notiz</summary>
+      <details className="hub-more" open={form.id && (form.provider || form.number || form.notes || form.onepassword) ? true : undefined}><summary>Anbieter, Nummer, Login, Notiz</summary>
         <div className="space-y-3 mt-3">
           <label className="hub-label">Anbieter<input className="hub-input" maxLength={200} value={form.provider} onChange={set('provider')} /></label>
           <label className="hub-label">Vertrags- oder Policennummer<input className="hub-input" maxLength={100} value={form.number} onChange={set('number')} /></label>
+          <label className="hub-label">Login in 1Password<input className="hub-input" type="url" inputMode="url" autoComplete="off" maxLength={500} value={form.onepassword} onChange={set('onepassword')} placeholder="Link einfügen" />
+            <small className="block font-normal text-muted mt-1">In 1Password beim Eintrag auf die drei Punkte tippen und den privaten Link kopieren. Hier nie das Passwort selbst eingeben.</small></label>
           <label className="hub-label">Notiz<textarea className="hub-input" rows={3} maxLength={4000} value={form.notes} onChange={set('notes')} /></label>
         </div>
       </details>
@@ -140,6 +144,7 @@ export default function ContractsPage() {
         {row.expires_on && <p className={left < 0 ? 'text-red-600 font-semibold' : left <= 30 ? 'font-semibold' : 'text-muted'}>Frist {date(row.expires_on)}, {deadlineText(row.expires_on, today)}</p>}
         {d.number && <p className="text-sm text-muted break-all">Nr. {d.number}</p>}
         {d.notes && <p className="text-sm whitespace-pre-wrap break-words">{d.notes}</p>}
+        {appLink(d.onepassword) && <a className="hub-secondary-button gap-2" href={appLink(d.onepassword)}><HubIcon name="key" />Login in 1Password</a>}
         {canEdit(row) && <div className="flex flex-wrap items-center gap-3 pt-1">
           {left !== null && left <= 30 && <button type="button" className="hub-secondary-button" disabled={busy} onClick={() => finish(row)}>Frist erledigt</button>}
           <button type="button" className="hub-secondary-button" disabled={busy} onClick={() => edit(row)}>Ändern</button>
