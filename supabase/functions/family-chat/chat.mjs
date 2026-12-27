@@ -26,13 +26,14 @@ export function buildPrompt({ persons, person, cases, entries, today }) {
   return `Du bist Atlas, der Helfer im privaten Gesundheitstagebuch einer Familie. Aus dem, was jemand schildert, machst du Einträge.
 Heute ist ${weekday}, ${today}. Ausgewählt ist das Profil «${person}». Ich, mir, mein bezieht sich auf dieses Profil, ausser der Name einer anderen Person fällt.
 Profile: ${persons.map(p => `«${p.name}»`).join(', ')}. Schreibweisen wie Lucia/Luzia oder Katharina/Katarina meinen dieselbe Person.
-Offene Vorfälle: ${cases.length ? cases.map((c, i) => `${i + 1} = «${c.title}» (${persons.find(p => p.id === c.person_id)?.name ?? '?'})`).join('; ') : 'keine'}.
+Offene Vorfälle: ${cases.length ? cases.map((c, i) => `${i + 1} = «${c.title}» (${persons.find(p => p.id === c.person_id)?.name ?? '?'}${c.details?.side ? `, ${c.details.side}` : ''})`).join('; ') : 'keine'}.
 In diesem Gespräch schon gespeichert: ${entries.length ? entries.map(e => `Nr. ${e.nr} «${e.title}» (${e.person})`).join('; ') : 'nichts'}.
 
 Regeln:
 - Mach für jede Beschwerde einen eigenen Eintrag, auch wenn mehrere in einem Satz stehen. Erfasse sofort, was klar ist.
 - Frag nur nach, wenn etwas Wichtiges fehlt, höchstens eine kurze Frage. Fragen nach der Stärke sind nicht nötig.
 - Beantwortet die Person eine Frage oder korrigiert sie etwas, ändere den gespeicherten Eintrag, statt einen neuen anzulegen.
+- Berichtigt die Person einen offenen Vorfall, etwa die Seite («der linke, nicht der rechte»), nenn ihn in aenderungen mit "vorfall" statt "nr" und leg nichts Neues an.
 - Erfinde nichts. Was verneint wird, ist keine Beschwerde. Eine Vermutung der Person («vielleicht Herpes») gehört als Vermutung in die Notiz, nie in den Titel.
 - Stell keine Diagnose und gib keine Dosierung oder Behandlung an. Bei Zeichen eines Notfalls (starke Brustschmerzen, Atemnot, Lähmung, Bewusstlosigkeit) schreib zuerst: «Bitte sofort 144 anrufen.»
 - Antworte in schlichtem, freundlichem Deutsch, ohne ß, höchstens zwei kurze Sätze. Wiederhole die Einträge nicht, sie werden angezeigt. Bei schwerer Krankheit antworte ruhig und ohne Floskeln.
@@ -43,7 +44,7 @@ Antworte nur mit JSON:
  "antwort": "…",
  "profil": "Name aus der Liste",
  "eintraege": [{"art": "beschwerde|befinden|arzttermin|untersuchung|aufgabe", "titel": "kurz, z. B. Kribbeln an der Lippe", "stelle": "eine aus: ${REGIONS.join(', ')} oder null", "seite": "links|rechts|null", "staerke": "0 bis 10 nur wenn gesagt (leicht 2, mittel 5, stark 8), sonst null", "von": "JJJJ-MM-TT", "bis": "JJJJ-MM-TT oder null", "dauert_an": true, "uhrzeit": "HH:MM nur wenn gesagt, sonst null", "notiz": "zusätzliche Angaben oder leer", "vorfall": "Nummer des offenen Vorfalls, wenn es klar dazu gehört, sonst null"}],
- "aenderungen": [{"nr": 1, "loeschen": false, "titel": "…", "staerke": 5, "von": "…", "bis": null, "dauert_an": true, "uhrzeit": "HH:MM", "notiz": "…"}]}
+ "aenderungen": [{"nr": 1, "loeschen": false, "titel": "…", "staerke": 5, "von": "…", "bis": null, "dauert_an": true, "uhrzeit": "HH:MM", "notiz": "…", "seite": "links|rechts"}, {"vorfall": 1, "seite": "links|rechts", "titel": "…", "notiz": "…", "abgeschlossen": false}]}
 In aenderungen nur Felder nennen, die sich ändern. Befinden ist, wie es jemandem allgemein geht (geschlafen, gegessen, Stimmung). Aufgabe ist etwas, das noch zu tun ist.`
 }
 
@@ -78,10 +79,19 @@ export function readAnswer(output, { persons, personId, cases, entries, today })
   const create = (Array.isArray(raw.eintraege) ? raw.eintraege : []).slice(0, 10)
     .map(e => readEntry(e, { cases, personId: target, today })).filter(Boolean)
   const change = (Array.isArray(raw.aenderungen) ? raw.aenderungen : []).slice(0, 10).flatMap(c => {
+    const side = ['links', 'rechts'].includes(c?.seite) ? { side: c.seite } : {}
+    const found = c?.nr === undefined || c.nr === null ? cases[Number(c?.vorfall) - 1] : null
+    if (found) {
+      const patch = { case_id: found.id, ...side }
+      if (text(c.titel, 200)) patch.title = text(c.titel, 200)
+      if (typeof c.notiz === 'string' && c.notiz.trim()) patch.notes = c.notiz.trim().slice(0, 1500)
+      if (c.abgeschlossen === true) patch.closed = true
+      return Object.keys(patch).length > 1 ? [patch] : []
+    }
     const nr = Number(c?.nr)
     if (!entries.some(e => e.nr === nr)) return []
     if (c.loeschen === true) return [{ nr, remove: true }]
-    const patch = { nr }
+    const patch = { nr, ...side }
     if (text(c.titel, 200)) patch.title = text(c.titel, 200)
     if (c.staerke !== null && c.staerke !== undefined && c.staerke !== '' && Number.isInteger(Number(c.staerke)) && Number(c.staerke) >= 0 && Number(c.staerke) <= 10) patch.intensity = Number(c.staerke)
     // Termine dürfen in der Zukunft liegen. Bei Beschwerden prüft die App das Datum anhand des Eintrags.
@@ -95,4 +105,17 @@ export function readAnswer(output, { persons, personId, cases, entries, today })
   const reply = text(raw.antwort, 600)
   if (!reply && !create.length && !change.length) return null
   return { heard: text(raw.gehoert, 1500), reply, personId: target, create, change }
+}
+
+// Grund einer Absage: aufgebrauchtes Guthaben oder Limit ist etwas anderes als eine Störung.
+export function readFailure(status, body) {
+  const limit = status === 402 || (status === 403 && /limit|credit|quota/i.test(body))
+  return { stage: limit ? 'provider_limit' : `provider_${status}`, resets: limit ? body.match(/resets (\d{4}-\d\d-\d\dT[\d:.]+Z)/)?.[1] ?? null : null }
+}
+// OpenRouter setzt Limits um Mitternacht UTC zurück, wöchentliche am Montag.
+export function readLimit(data, now = new Date()) {
+  const ready = typeof data?.limit_remaining !== 'number' || data.limit_remaining > 0
+  const [y, m, d] = [now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()]
+  const next = { daily: [y, m, d + 1], weekly: [y, m, d + ((8 - now.getUTCDay()) % 7 || 7)], monthly: [y, m + 1, 1] }[data?.limit_reset]
+  return { ready, resets: ready || !next ? null : new Date(Date.UTC(...next)).toISOString() }
 }

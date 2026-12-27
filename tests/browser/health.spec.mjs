@@ -6,7 +6,7 @@ const jwt=`${b64({alg:'HS256',typ:'JWT'})}.${b64({sub:me,exp:Math.floor(Date.now
 const day=offset=>{ const d=new Date(); d.setDate(d.getDate()+offset); d.setHours(9,0,0,0); return d.toISOString() }
 const isoDay=offset=>{ const d=new Date(day(offset)); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` }
 
-async function open(page, rows, chat = null, legacy = false) {
+async function open(page, rows, chat = null, legacy = false, limited = false) {
   let next=1
   await page.route('https://**/*', async route => {
     const request=route.request(), url=new URL(request.url()), path=url.pathname, method=request.method()
@@ -15,7 +15,9 @@ async function open(page, rows, chat = null, legacy = false) {
     if (path==='/auth/v1/token') data={access_token:jwt,token_type:'bearer',expires_in:3600,refresh_token:'synthetic',user}
     else if (path==='/auth/v1/user') data=user
     else if (path==='/functions/v1/family-chat') {
-      if (!chat) return route.fulfill({status:502,contentType:'application/json',body:'{}',headers:{'access-control-allow-origin':'*'}})
+      const resets='2030-01-07T00:00:00.000Z'
+      if (method==='GET') return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ready:!limited,resets:limited?resets:null}),headers:{'access-control-allow-origin':'*'}})
+      if (!chat) return route.fulfill({status:502,contentType:'application/json',body:JSON.stringify(limited?{stage:'provider_limit',resets}:{}),headers:{'access-control-allow-origin':'*'}})
       data=chat(request.postDataJSON())
     }
     else if (path==='/rest/v1/fh_members') data=[{family_id:'f',user_id:me,display_name:'Test A',role:'admin'}]
@@ -79,7 +81,7 @@ test('without the chat service sentences are still understood and saved', async 
   await open(page,rows)
   await page.getByRole('textbox',{name:'Wie geht es dir?'}).fill('Berta hat seit gestern Husten')
   await page.getByRole('button',{name:'Senden'}).click()
-  await expect(page.getByRole('log')).toContainText('Atlas ist gerade nicht erreichbar')
+  await expect(page.getByRole('status')).toContainText('Die KI antwortet gerade nicht')
   await expect(page.getByRole('region',{name:'So geht es Berta'})).toContainText('Husten')
   expect(rows.map(r=>[r.person_id,r.title])).toEqual([[care,'Husten']])
 })
@@ -93,9 +95,41 @@ test('works before the database migration, without inventing a strength', async 
   expect(rows.map(r=>[r.title,r.intensity])).toEqual([['Kribbeln an der Lippe',null]])
   await field.fill('Alles wie immer')
   await page.getByRole('button',{name:'Senden'}).click()
-  await expect(log).toContainText('Das habe ich noch nicht verstanden')
-  await expect(field).toHaveValue('Alles wie immer')
+  await expect(log).toContainText('als Notiz gespeichert')
+  await expect(log).toContainText('✓ Alles wie immer')
+  await expect(field).toHaveValue('')
+  expect(rows[1]).toMatchObject({kind:'symptom',intensity:null,details:{as_note:true,period:{ongoing:false}}})
+})
+
+test('corrects the side of an open case without the AI service and says why it is quiet', async ({ page }) => {
+  const rows=[row('case',self,'case','Handbruch',day(-20),{body_region:'Hand',side:'rechts',status:'active'}),
+    row('v1',self,'visit','Kontrolle',day(9),{case_id:'case',body_region:'Hand'})]
+  await open(page,rows,null,true,true)
+  const log=page.getByRole('log'), state=page.getByRole('region',{name:'So geht es dir'})
+  await expect(page.getByRole('status')).toContainText('ihr Guthaben ist aufgebraucht. Ab Montag')
+  await expect(state.getByRole('button',{name:'Hand rechts'})).toBeVisible()
+  await page.getByRole('button',{name:'Sprechen'}).click()
+  const field=page.getByRole('textbox',{name:'Wie geht es dir?'})
+  await expect(field).toBeFocused()
+  await field.fill('da gibt’s ein Problem ich hab die linke Hand gebrochen, nicht die rechte')
+  await page.getByRole('button',{name:'Senden'}).click()
+  await expect(log).toContainText('Berichtigt: Handbruch ist links. Auch bei einem verbundenen Eintrag.')
+  await expect(state.getByRole('button',{name:'Hand links'})).toBeVisible()
+  expect(rows.map(r=>r.details.side)).toEqual(['links','links'])
+  await page.screenshot({path:'test-results/health-correction.png'})
+  await log.getByRole('button',{name:'Rückgängig'}).click()
+  await expect(state.getByRole('button',{name:'Hand rechts'})).toBeVisible()
+  expect(rows).toHaveLength(2)
+})
+
+test('the AI service corrects an open case instead of adding a new one', async ({ page }) => {
+  const rows=[row('case',self,'case','Handbruch',day(-20),{body_region:'Hand',status:'active'})]
+  await open(page,rows,()=>({heard:'',reply:'Ist berichtigt.',personId:self,create:[],change:[{case_id:'case',side:'links',notes:'Beim Sport.'}]}))
+  await page.getByRole('textbox',{name:'Wie geht es dir?'}).fill('Es ist die linke Hand')
+  await page.getByRole('button',{name:'Senden'}).click()
+  await expect(page.getByRole('log')).toContainText('Ist berichtigt.')
   expect(rows).toHaveLength(1)
+  expect(rows[0].details).toMatchObject({side:'links',notes:'Beim Sport.',status:'active'})
 })
 
 test('one tap records a common complaint', async ({ page }) => {

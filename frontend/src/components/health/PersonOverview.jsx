@@ -75,7 +75,7 @@ function CaseCard({ entry, person, health }) {
     <button type="button" className="flex w-full items-start gap-3 text-left" aria-expanded={open} onClick={() => setOpen(!open)}>
       <span className="min-w-0 flex-1">
         <strong className="block break-words">{row.title}</strong>
-        <span className="block text-sm text-muted">{[row.details?.body_region, when(row), closed ? 'abgeschlossen' : null].filter(Boolean).join(' · ')}</span>
+        <span className="block text-sm text-muted">{[[row.details?.body_region, row.details?.side].filter(Boolean).join(' '), when(row), closed ? 'abgeschlossen' : null].filter(Boolean).join(' · ')}</span>
       </span>
       <span className="shrink-0 rounded-full bg-elevated px-2.5 py-1 text-xs font-medium">{items.length} {items.length === 1 ? 'Eintrag' : 'Einträge'}</span>
     </button>

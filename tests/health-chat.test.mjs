@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildPrompt, readAnswer, readRequest, REGIONS } from '../supabase/functions/family-chat/chat.mjs'
+import { buildPrompt, readAnswer, readFailure, readLimit, readRequest, REGIONS } from '../supabase/functions/family-chat/chat.mjs'
 import { bodyRegions } from '../frontend/src/lib/bodyRegions.js'
 import { entryChange, entryRecord } from '../frontend/src/lib/healthEntry.js'
 import { encodeWav } from '../frontend/src/lib/recorder.js'
@@ -66,4 +66,19 @@ test('Termine lassen sich im Gespräch verschieben, Beschwerden nicht in die Zuk
   assert.equal(new Date(entryChange(visit, { nr: 1, from_date: '2027-01-20' }, now).occurred_at).getTime(), new Date(2027, 0, 20, 8).getTime())
   const cough = entryRecord({ title: 'Husten', from_date: '2026-12-26', ongoing: true }, '', now)
   assert.equal(entryChange(cough, { nr: 1, from_date: '2027-01-15' }, now).occurred_at, undefined)
+})
+test('Berichtigungen an offenen Vorfällen', () => {
+  assert.deepEqual(answer({ antwort: 'Berichtigt.', aenderungen: [{ vorfall: 1, seite: 'links' }, { vorfall: 9, seite: 'links' }, { vorfall: 2 }] }).change,
+    [{ case_id: 'case-a', side: 'links' }])
+  const row = { kind: 'symptom', title: 'Schmerzen im Knie (rechts)', details: { side: 'rechts' } }
+  assert.deepEqual(entryChange(row, { nr: 1, side: 'links' }), { title: 'Schmerzen im Knie (links)', details: { side: 'links' } })
+})
+test('Aufgebrauchtes Guthaben ist von einer Störung unterscheidbar', () => {
+  assert.deepEqual(readFailure(403, 'Key limit exceeded; resets 2026-12-28T00:00:00.000Z.'), { stage: 'provider_limit', resets: '2026-12-28T00:00:00.000Z' })
+  assert.deepEqual(readFailure(403, 'Forbidden'), { stage: 'provider_403', resets: null })
+  const sunday = new Date('2026-12-27T17:00:00Z'), monday = new Date('2026-12-28T10:00:00Z')
+  assert.equal(readLimit({ limit_remaining: 0, limit_reset: 'weekly' }, sunday).resets, '2026-12-28T00:00:00.000Z')
+  assert.equal(readLimit({ limit_remaining: 0, limit_reset: 'weekly' }, monday).resets, '2027-01-04T00:00:00.000Z')
+  assert.deepEqual(readLimit({ limit_remaining: 3, limit_reset: 'weekly' }, sunday), { ready: true, resets: null })
+  assert.equal(readLimit({ limit_remaining: null }).ready, true)
 })

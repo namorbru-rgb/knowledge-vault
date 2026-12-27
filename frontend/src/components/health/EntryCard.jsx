@@ -3,7 +3,7 @@ import { family, kinds } from '../../lib/family'
 import { symptomPeriodLabel } from '../../lib/symptomPeriod'
 import ResourceSharing from '../ResourceSharing'
 
-export const kindLabel = row => (row.kind === 'document' ? 'Dokument' : kinds[row.kind] || 'Eintrag')
+export const kindLabel = row => (row.kind === 'document' ? 'Dokument' : row.details?.as_note ? 'Notiz' : kinds[row.kind] || 'Eintrag')
 export function when(row) {
   if (row.kind === 'symptom') return symptomPeriodLabel(row)
   const at = new Date(row.occurred_at)
