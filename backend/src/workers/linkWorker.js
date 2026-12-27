@@ -2,7 +2,6 @@ require('dotenv').config({ path: __dirname + '/../../.env' });
 const axios = require('axios');
 const OpenAI = require('openai');
 const supabase = require('../supabase');
-const { getEmbedding } = require('../embeddings');
 const { extractPage } = require('./pageText');
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
@@ -16,9 +15,14 @@ async function scrapeUrl(url) {
     });
     return await extractPage(response.data);
   } catch (err) {
-    console.error('Scrape error:', err.message);
-    return { title: url, description: '', mainText: '' };
+    throw new Error('Seite nicht abrufbar: ' + err.message);
   }
+}
+
+async function saveLink(id, patch) {
+  // supabase-js wirft nicht, sondern liefert den Fehler zurück.
+  const { error } = await supabase.from('kv_links').update(patch).eq('id', id);
+  if (error) throw new Error('Speichern fehlgeschlagen: ' + error.message);
 }
 
 async function summarizeContent(title, text) {
@@ -43,24 +47,21 @@ async function summarizeContent(title, text) {
 async function processLink(link) {
   console.log('Processing link:', link.id, link.url);
   try {
-    await supabase.from('kv_links').update({ status: 'processing' }).eq('id', link.id);
+    await saveLink(link.id, { status: 'processing' });
     const { title, description, mainText } = await scrapeUrl(link.url);
     const { summary, tags } = await summarizeContent(title, mainText);
-    const embeddingText = `${title}\n${description}\n${summary}`;
-    const embedding = await getEmbedding(embeddingText);
-    await supabase.from('kv_links').update({
+    await saveLink(link.id, {
       title: title || link.title,
       description,
       main_text: mainText.slice(0, 10000),
       summary,
       tags,
-      embedding,
       status: 'done'
-    }).eq('id', link.id);
+    });
     console.log('Link processed:', link.id, title);
   } catch (err) {
     console.error('Link processing error:', link.id, err.message);
-    await supabase.from('kv_links').update({ status: 'error' }).eq('id', link.id);
+    await saveLink(link.id, { status: 'error' }).catch(e => console.error(e.message));
   }
 }
 
@@ -74,6 +75,15 @@ async function runWorker() {
   }
 }
 
-runWorker();
-setInterval(runWorker, 15000);
-console.log('Link worker started');
+async function main() {
+  // Nur ein Link-Worker läuft: Beim Start Hängengebliebenes erneut einreihen.
+  const { error } = await supabase.from('kv_links').update({ status: 'pending' }).eq('status', 'processing');
+  if (error) console.error('Requeue error:', error.message);
+  console.log('Link worker started');
+  for (;;) {
+    await runWorker().catch(e => console.error('Worker error:', e.message));
+    await new Promise(resolve => setTimeout(resolve, 15000));
+  }
+}
+if (require.main === module) main();
+module.exports = { processLink };
