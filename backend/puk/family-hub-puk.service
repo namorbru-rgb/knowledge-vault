@@ -1,0 +1,18 @@
+[Unit]
+Description=Family Hub: Gespräch mit Puk
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+# Eigene Kopie, damit Änderungen am Checkout den Dienst nicht berühren.
+ExecStart=/usr/bin/env node /opt/family-hub-puk/bridge.mjs
+Environment=PUK_HUB_URL=https://nixakeaiibzhesdwtelw.supabase.co/functions/v1/family-puk
+Environment=PUK_KEY_FILE=/opt/family-hub-puk/key
+Environment=PUK_MODE=ask
+Restart=always
+RestartSec=10
+MemoryMax=200M
+CPUQuota=20%
+
+[Install]
+WantedBy=multi-user.target

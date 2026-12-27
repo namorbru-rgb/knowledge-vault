@@ -5,6 +5,14 @@
 export const changelog = [
   {
     date: '2026-12-27',
+    title: 'Mit Puk sprechen',
+    changes: [
+      'Roman spricht oder tippt unter «Mehr», Puk antwortet mit Text und Stimme',
+      'Ein eigener Schlüssel ist dafür nicht mehr nötig',
+    ],
+  },
+  {
+    date: '2026-12-27',
     title: 'Kalender wie auf dem iPhone',
     changes: [
       'Tag antippen und die Termine stehen direkt unter dem Monat, ohne Scrollen',

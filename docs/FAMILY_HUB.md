@@ -137,6 +137,21 @@ before the frontend that uses it.
   verbinden"). They are read there every hour and reach the Hub the same way.
 - Company tasks and installation plans are not appointments and are not shown.
 
+## Puk
+
+Puk is the personal assistant of one account (an OpenClaw agent) and can act on its owner's
+behalf. Page `/voice`, function `family-puk`, tables `fh_puk_access` and `fh_puk_messages`.
+
+- Access needs a row in `fh_puk_access`, checked by the function on every request. Family
+  membership or the admin role is not enough. Deleting the row disconnects at once.
+- `backend/puk/bridge.mjs` runs on Puk's server as `family-hub-puk.service`. It fetches
+  questions over HTTPS, so nothing is opened there. Its key exists only on that server
+  (`/opt/family-hub-puk/key`); the table holds the SHA-256.
+- `PUK_MODE=ask` tells Puk to have actions confirmed in Telegram, `full` drops that. This is
+  an instruction to Puk, not a technical barrier.
+- A question runs at most once. It expires after 5 minutes unclaimed. Conversations are kept
+  for 30 days. Recordings are only transcribed (no-retention provider) and never stored.
+
 ## Reminders, AI and API operation
 
 Health supports symptoms/intensity/timeline, cases, visits, hospitalisations,
