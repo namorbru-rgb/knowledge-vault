@@ -18,7 +18,8 @@ jobs:
         run: cd frontend && npm ci && npm run build
         env:
           VITE_SUPABASE_URL: https://nixakeaiibzhesdwtelw.supabase.co
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          # Öffentlicher Browser-Schlüssel (steht ohnehin im ausgelieferten Bundle); Zugriff regelt RLS.
+          VITE_SUPABASE_ANON_KEY: sb_publishable_YxlZr-Re-m8GRLtkMhP-fQ_onpabJmg
           VITE_API_URL: http://187.124.18.102:3100
           VITE_FAMILY_API_URL: ${{ vars.VITE_FAMILY_API_URL }}
       - name: Deploy to GitHub Pages

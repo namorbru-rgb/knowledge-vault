@@ -25,7 +25,13 @@ export default function LoginPage({ initialError }) {
       const { data,error } = signup ? await supabase.auth.signUp({email,password}) : await supabase.auth.signInWithPassword({ email, password })
       if (error) throw error
       if (signup && !data.session) setError('Konto angelegt. Bitte die Bestätigung in deinem E-Mail-Postfach öffnen.')
-    } catch { setError('Anmeldung fehlgeschlagen. Bitte E-Mail und Passwort prüfen. Bei einem bisherigen gemeinsamen Zugang das Passwort neu setzen.') }
+    } catch (err) {
+      // Nur abgelehnte Zugangsdaten sind ein Passwortproblem; alles andere (z. B. ungültiger API-Schlüssel) nicht.
+      setError(err?.code === 'invalid_credentials'
+        ? 'E-Mail oder Passwort ist falsch. Die Familienverwaltung kann ein neues Passwort setzen.'
+        : signup ? 'Konto konnte nicht angelegt werden. Bitte später erneut versuchen.'
+        : 'Anmeldung ist gerade nicht möglich. Es liegt vermutlich nicht am Passwort. Bitte später erneut versuchen.')
+    }
     finally { setBusy(false) }
   }
   return <main className="min-h-screen bg-app text-fg flex items-center justify-center p-5">
