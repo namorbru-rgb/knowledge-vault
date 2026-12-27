@@ -46,8 +46,8 @@ async function spoken(query) {
 }
 export const before = {
   reset: () => { entries = null },
-  list: async (query, offset) => {
-    let items = await all()
+  list: async (query, offset, owner) => {
+    let items = (await all()).filter(item => !owner || item.owner === owner)
     const words = fold(query).split(/[^\p{L}\p{N}]+/u).filter(word => word.length > 1)
     if (words.length) {
       const heard = await spoken(query).catch(() => new Map())

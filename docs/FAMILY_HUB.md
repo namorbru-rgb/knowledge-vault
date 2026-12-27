@@ -99,6 +99,8 @@ needs her chosen address. Children remain profiles under a caregiver, without lo
 - `kv_library` / `kv_library_item` return own entries and those shared through
   `fh_knowledge_shares`. Search text and topics are maintained by triggers.
   `topics_fixed` keeps topics that a person set by hand.
+- The switch under the search limits browsing and searching to one person (`p_owner`). It
+  only filters; who may see what still depends on `fh_knowledge_shares`.
 - Preview pictures from Facebook expire, so `knowledge-inbox` stores a copy in the
   private bucket `kv-previews` (`<owner>/<type>/<entry>`). Saving fetches it at once;
   the cron job `family-hub-previews` retries missing ones, at most five times each.

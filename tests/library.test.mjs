@@ -85,6 +85,10 @@ test('sharing: family sees shared knowledge, AI only after the separate permissi
     const shared = await find(db, B, 'Rücken')
     assert.equal(shared.items[0].owner_name, 'Anna')
     assert.equal(shared.items[0].mine, false)
+    const only = async (id, owner) => (await as(db, id, 'select kv_library(p_owner => $1) as r', [owner]))[0].r.total
+    assert.equal(await only(B, A), 7)
+    assert.equal(await only(B, B), 0)
+    await assert.rejects(only(A, B), /Not shared/)
     assert.equal((await as(db, B, "select kv_library_item('video',$1) as r", [V(4)]))[0].r.segments.length, 2)
     assert.equal((await find(db, C, 'Rücken')).total, 1, 'a share outside the family has no effect')
     assert.equal((await as(db, C, "select kv_library_item('video',$1) as r", [V(4)]))[0].r, null)
