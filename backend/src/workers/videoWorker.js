@@ -12,6 +12,8 @@ const {safeVideoUrl,parseWhisper,displayTitle,permanentFailure,ytDlpArgs}=requir
 
 const YTDLP=process.env.YTDLP_PATH||'yt-dlp';
 const WHISPER=process.env.WHISPER_PATH||'whisper';
+// Zusätzliche Schalter, z. B. "--vad_filter True" für whisper-ctranslate2.
+const WHISPER_ARGS=(process.env.WHISPER_ARGS||'').split(/\s+/).filter(Boolean);
 const MODEL=process.env.WHISPER_MODEL||'small';
 const COOKIES=process.env.FB_COOKIES_FILE||'';
 const SLEEP_MS=Number(process.env.VIDEO_WORKER_INTERVAL_MS||30000);
@@ -80,7 +82,7 @@ async function transcribe(job){
     const audio=path.join(temp,'audio.mp3');
     await execute(YTDLP,ytDlpArgs(url,commonCookie,'audio',audio),{timeout:600000,stdoutMax:200000});
     if(!fs.existsSync(audio)||fs.statSync(audio).size<1000)throw Error('Audio missing or empty');
-    await execute(WHISPER,[audio,'--model',MODEL,'--output_format','json','--output_dir',temp,'--verbose','False'],{timeout:3600000,stdoutMax:200000});
+    await execute(WHISPER,[audio,'--model',MODEL,'--output_format','json','--output_dir',temp,'--verbose','False',...WHISPER_ARGS],{timeout:3600000,stdoutMax:200000});
     const jsonPath=path.join(temp,'audio.json');
     if(!fs.existsSync(jsonPath))throw Error('Whisper transcript JSON missing');
     const parsed=JSON.parse(fs.readFileSync(jsonPath,'utf8'));

@@ -29,12 +29,14 @@ const { processLink } = require('../backend/src/workers/linkWorker.js')
 const { analyzePhoto } = require('../backend/src/workers/photoWorker.js')
 
 test('link worker stores readable content and reports unreachable pages as errors', async () => {
-  const server = createServer((req, res) => { res.statusCode = req.url === '/ok' ? 200 : 404; res.end('<title>Rezept</title><body>Linsen kochen</body>') })
+  const server = createServer((req, res) => { res.statusCode = ['/ok','/login'].includes(req.url) ? 200 : 404; res.end('<title>Rezept</title><body>Linsen kochen</body>') })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const base = `http://127.0.0.1:${server.address().port}`
   try {
     await processLink({ id: '1', url: `${base}/ok`, title: 'alt' })
     assert.deepEqual(writes.at(-1), { table:'kv_links', title:'Rezept', description:'', main_text:'Linsen kochen', summary:'Kurzfassung', tags:['a'], status:'done' })
+    await processLink({ id: '3', url: `${base}/login`, title: 'alt' })
+    assert.deepEqual(writes.at(-1), { table:'kv_links', status:'error' })
     await processLink({ id: '2', url: `${base}/weg`, title: 'alt' })
     assert.deepEqual(writes.at(-1), { table:'kv_links', status:'error' })
   } finally { server.close() }
