@@ -25,3 +25,11 @@ test('link worker recognises login pages by address or title', () => {
   assert.equal(isLoginPage('https://example.com/docs', 'Sign in with Google integration guide'), false)
   assert.equal(isLoginPage('https://example.com/loginhilfe', 'Anmeldung zum Kochkurs'), false)
 })
+test('link worker strips view counters and shortens captions used as titles', async () => {
+  const title = async text => (await extractPage(`<title>${text}</title>`)).title
+  assert.equal(await title('85 тыс. просмотров · 1,1 тыс. реакций | Rezept zum Abnehmen!\n\n#roh'), 'Rezept zum Abnehmen!')
+  assert.equal(await title('8,6 Tsd. Aufrufe · 60 Reaktionen | Schokomousse | Kanal'), 'Schokomousse | Kanal')
+  assert.equal(await title('Brot | Rezepte'), 'Brot | Rezepte')
+  assert.equal(await title('Meine Reaktionen auf Kritik | Blog'), 'Meine Reaktionen auf Kritik | Blog')
+  assert.equal((await title('x'.repeat(300))).length, 120)
+})

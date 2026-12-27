@@ -11,7 +11,7 @@ async function scrapeUrl(url) {
   try {
     response = await axios.get(url, {
       timeout: 15000,
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; KnowledgeVault/1.0)' },
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; KnowledgeVault/1.0)', 'Accept-Language': 'de-CH,de;q=0.9,en;q=0.7' },
       maxRedirects: 5
     });
   } catch (err) {
