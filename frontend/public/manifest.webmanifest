@@ -1,13 +1,13 @@
 {
   "name": "Family Hub",
   "short_name": "Family Hub",
-  "description": "Persönliches Wissensarchiv für Videos, Links, Fotos und Notizen",
+  "description": "Wissen, Gesundheit und Termine der Familie an einem Ort",
   "start_url": "/knowledge-vault/",
   "scope": "/knowledge-vault/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0f172a",
-  "theme_color": "#0f172a",
+  "background_color": "#f5f8f6",
+  "theme_color": "#f5f8f6",
   "lang": "de",
   "icons": [
     {

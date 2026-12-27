@@ -22,20 +22,19 @@ export default function KnowledgeOAuthAuthorize() {
 
   return <main className="min-h-screen bg-app text-fg flex items-center justify-center p-5">
     <section className="hub-card w-full max-w-lg space-y-4">
-      <h1 className="text-2xl font-bold">Knowledge für KI freigeben</h1>
+      <h1 className="text-2xl font-bold">Wissen mit KI verbinden</h1>
       <p className="text-muted">Verbinde dein persönliches Family-Hub-Konto mit <strong>{client}</strong>.</p>
       {callbackHost&&<p className="text-xs text-muted">Weiterleitung nach Anmeldung an: <strong>{callbackHost}</strong></p>}
       <div className="rounded-lg border border-line p-4 space-y-2 text-sm">
         <p><strong>Was der Assistent lesen darf</strong></p>
-        <p>Deine Knowledge-Einträge, gespeicherte Videos und verfügbare Transkripte,
-          Webseiteninhalte, Fotos mit OCR sowie Notizen. Auch Bibliotheken, die andere
-          Personen ausdrücklich mit dir geteilt haben.</p>
+        <p>Dein Wissen: Videos mit dem gesprochenen Text, Links, Fotos und Notizen. Dazu das Wissen
+          anderer, wenn sie es für deine KI-Assistenten freigegeben haben.</p>
         <p><strong>Nicht freigegeben:</strong> Gesundheitsdaten, Medikamente,
-          private Dokumente und Datenbanken von KAMA.</p>
+          private Dokumente und Firmendaten.</p>
         <p>Der Assistent darf über diese Verbindung nichts erstellen, verändern oder löschen.
-          Du kannst die Verbindung später in ChatGPT trennen.</p>
+          Du kannst die Verbindung später im Assistenten trennen.</p>
       </div>
-      {!allowed?<p role="alert" className="text-red-600">Ungültige oder unvollständige Anmeldeanfrage. Starte die Verbindung erneut in ChatGPT.</p>:
+      {!allowed?<p role="alert" className="text-red-600">Ungültige oder unvollständige Anmeldeanfrage. Starte die Verbindung erneut im Assistenten.</p>:
         <form method="post" action={BROKER} className="space-y-4">
           {FIELDS.map(key=><input key={key} type="hidden" name={key} value={key==='resource'?RESOURCE:data[key]} />)}
           <label className="hub-label">Deine persönliche E-Mail
@@ -47,12 +46,12 @@ export default function KnowledgeOAuthAuthorize() {
           <label className="flex items-start gap-3 text-sm">
             <input type="checkbox" name="consent" value="yes" checked={approved}
               onChange={e=>setApproved(e.target.checked)} required className="mt-1" />
-            <span>Ich erlaube <strong>{client}</strong>, meine zugänglichen Knowledge-Inhalte
-              für Antworten, Suche und Auswertungen zu lesen.</span>
+            <span>Ich erlaube <strong>{client}</strong>, mein Wissen
+              für Antworten und Suche zu lesen.</span>
           </label>
           {error&&<p role="alert" className="text-red-600">{error}</p>}
           <button className="hub-button w-full" type="submit" disabled={!approved}>
-            Knowledge mit KI verbinden
+            Verbinden
           </button>
         </form>}
       <a className="block text-blue-600 text-sm" href="/knowledge-vault/">Abbrechen und zurück zu Family Hub</a>

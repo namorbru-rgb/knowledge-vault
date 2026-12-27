@@ -17,26 +17,6 @@ export function setAuthToken(token) {
 function uid() { return _userId }
 
 export const api = {
-  getStats: async () => {
-    const u = uid()
-    const [v, l, p, n] = await Promise.all([
-      sb.from('kv_videos').select('id', { count: 'exact', head: true }).eq('user_id', u),
-      sb.from('kv_links').select('id', { count: 'exact', head: true }).eq('user_id', u),
-      sb.from('kv_photos').select('id', { count: 'exact', head: true }).eq('user_id', u),
-      sb.from('kv_notes').select('id', { count: 'exact', head: true }).eq('user_id', u),
-    ])
-    return { videos: v.count||0, links: l.count||0, photos: p.count||0, notes: n.count||0 }
-  },
-
-  getVideos: async () => {
-    const { data, error } = await sb.from('kv_videos').select('*').eq('user_id', uid()).order('created_at', { ascending: false })
-    if (error) throw new Error(error.message)
-    return data || []
-  },
-  getVideo: async (id) => {
-    const { data } = await sb.from('kv_videos').select('*, segments:kv_video_segments(*)').eq('id', id).single()
-    return data
-  },
   addVideo: async (url, title, personId) => {
     const { data, error } = await sb.from('kv_videos').insert({ url, title: title||url, user_id: uid(), person_id: personId || null, transcript_status: 'pending', created_at: new Date().toISOString() }).select().single()
     if (error) throw new Error(error.message)
@@ -58,11 +38,6 @@ export const api = {
     return {}
   },
 
-  getLinks: async () => {
-    const { data, error } = await sb.from('kv_links').select('*').eq('user_id', uid()).order('created_at', { ascending: false })
-    if (error) throw new Error(error.message)
-    return data || []
-  },
   addLink: async (url, title, personId) => {
     const { data, error } = await sb.from('kv_links').insert({ url, title: title||url, user_id: uid(), person_id: personId || null, created_at: new Date().toISOString() }).select().single()
     if (error) throw new Error(error.message)
@@ -84,40 +59,6 @@ export const api = {
     return {}
   },
 
-  getCategories: async () => {
-    const { data, error } = await sb.from('kv_categories').select('*').eq('user_id', uid()).order('name')
-    if (error) throw new Error(error.message)
-    return data || []
-  },
-  addCategory: async (name, color) => {
-    const { data, error } = await sb.from('kv_categories').insert({ name, color: color || 'blue', user_id: uid() }).select().single()
-    if (error) throw new Error(error.message)
-    return data
-  },
-  updateCategory: async (id, patch) => {
-    const allowed = {}
-    if ('name' in patch) allowed.name = patch.name
-    if ('color' in patch) allowed.color = patch.color
-    const { data, error } = await sb.from('kv_categories').update(allowed).eq('id', id).eq('user_id', uid()).select().single()
-    if (error) throw new Error(error.message)
-    return data
-  },
-  deleteCategory: async (id) => {
-    const { error } = await sb.from('kv_categories').delete().eq('id', id).eq('user_id', uid())
-    if (error) throw new Error(error.message)
-    return {}
-  },
-
-  getPhotos: async () => {
-    const { data, error } = await sb.from('kv_photos').select('*').eq('user_id', uid()).order('created_at', { ascending: false })
-    if (error) throw new Error(error.message)
-    return Promise.all((data || []).map(async p => {
-      if (!p.storage_path) return p
-      const { data: url, error } = await sb.storage.from('kv-media').createSignedUrl(p.storage_path, 300)
-      if (error) throw new Error(error.message)
-      return { ...p, signed_url: url.signedUrl }
-    }))
-  },
   uploadPhoto: async (formData, personId) => {
     const file = formData.get('photo')
     if (!file) throw new Error('Keine Datei')
@@ -145,18 +86,8 @@ export const api = {
     return {}
   },
 
-  getNotes: async () => {
-    const { data, error } = await sb.from('kv_notes').select('*').eq('user_id', uid()).order('created_at', { ascending: false })
-    if (error) throw new Error(error.message)
-    return data || []
-  },
   addNote: async (content, refs, personId) => {
     const { data, error } = await sb.from('kv_notes').insert({ content, ...refs, user_id: uid(), person_id: personId || null, created_at: new Date().toISOString() }).select().single()
-    if (error) throw new Error(error.message)
-    return data
-  },
-  updateNote: async (id, content) => {
-    const { data, error } = await sb.from('kv_notes').update({ content, updated_at: new Date().toISOString() }).eq('id', id).eq('user_id', uid()).select().single()
     if (error) throw new Error(error.message)
     return data
   },
@@ -164,47 +95,5 @@ export const api = {
     const { error } = await sb.from('kv_notes').delete().eq('id', id).eq('user_id', uid())
     if (error) throw new Error(error.message)
     return {}
-  },
-
-  getPersons: async () => {
-    const { data, error } = await sb.from('kv_persons').select('*').eq('user_id', uid()).order('name')
-    if (error) throw new Error(error.message)
-    return data || []
-  },
-  addPerson: async (name, color, emoji) => {
-    const { data, error } = await sb.from('kv_persons').insert({
-      name, color: color || 'blue', emoji: emoji || '👤', user_id: uid(),
-    }).select().single()
-    if (error) throw new Error(error.message)
-    return data
-  },
-  updatePerson: async (id, patch) => {
-    const allowed = {}
-    if ('name'  in patch) allowed.name  = patch.name
-    if ('color' in patch) allowed.color = patch.color
-    if ('emoji' in patch) allowed.emoji = patch.emoji
-    const { data, error } = await sb.from('kv_persons').update(allowed).eq('id', id).eq('user_id', uid()).select().single()
-    if (error) throw new Error(error.message)
-    return data
-  },
-  deletePerson: async (id) => {
-    const { error } = await sb.from('kv_persons').delete().eq('id', id).eq('user_id', uid())
-    if (error) throw new Error(error.message)
-    return {}
-  },
-  setItemPerson: async (table, id, personId) => {
-    const { error } = await sb.from(table).update({ person_id: personId || null }).eq('id', id).eq('user_id', uid())
-    if (error) throw new Error(error.message)
-    return {}
-  },
-
-  search: async (query, types, offset = 0) => {
-    const { data, error } = await sb.rpc('kv_full_text_search', {
-      p_query: query,
-      p_types: types ?? null,
-      p_offset: offset,
-    })
-    if (error) throw new Error(error.message)
-    return data
   },
 }

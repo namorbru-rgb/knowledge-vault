@@ -1,19 +1,17 @@
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { Routes, Route, Navigate, useParams } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
 import { setAuthToken } from './lib/api'
-import DashboardPage from './pages/DashboardPage'
-import VideosPage from './pages/VideosPage'
-import VideoDetailPage from './pages/VideoDetailPage'
-import LinksPage from './pages/LinksPage'
-import PhotosPage from './pages/PhotosPage'
-import NotesPage from './pages/NotesPage'
-import SearchPage from './pages/SearchPage'
+import { disablePush } from './lib/push'
+import { forgetPictures } from './lib/library'
+import WissenPage from './pages/WissenPage'
+import WissenItemPage from './pages/WissenItemPage'
+import MorePage from './pages/MorePage'
+import ShareGuidePage from './pages/ShareGuidePage'
 import SettingsPage from './pages/SettingsPage'
 import VoicePage from './pages/VoicePage'
 import Layout from './components/Layout'
 import LoginPage from './pages/LoginPage'
-import HubPage from './pages/HubPage'
 import HealthPage from './pages/HealthPage'
 import DocumentsPage from './pages/DocumentsPage'
 import CalendarPage from './pages/CalendarPage'
@@ -22,6 +20,9 @@ import PasswordSettings from './components/PasswordSettings'
 import OwnPasswordRenewal from './components/OwnPasswordRenewal'
 import KnowledgeOAuthAuthorize from './pages/KnowledgeOAuthAuthorize'
 
+
+// Alte Adressen aus Lesezeichen und Nachrichten.
+function OldVideo() { return <Navigate to={`/wissen/video/${useParams().id}`} replace /> }
 
 export default function App() {
   const [session, setSession] = useState(null)
@@ -81,21 +82,25 @@ export default function App() {
   if (renewal === 'checking') return <div className="min-h-screen bg-app flex items-center justify-center"><div className="text-muted text-lg">Prüfe Anmeldung…</div></div>
   if (renewal === 'required') return <OwnPasswordRenewal onDone={()=>setRenewal('idle')} />
 
+  async function logout() {
+    try { await disablePush() } catch {}
+    forgetPictures()
+    await supabase.auth.signOut()
+    window.location.reload()
+  }
+
   return (
     <Routes>
-      <Route path="/" element={<Layout key={session.user.id} session={session} />}>
-        <Route index element={<HubPage />} />
-        <Route path="knowledge" element={<DashboardPage />} />
+      <Route path="/" element={<Layout key={session.user.id} />}>
+        <Route index element={<WissenPage />} />
+        <Route path="wissen/:type/:id" element={<WissenItemPage />} />
         <Route path="health" element={<HealthPage />} />
         <Route path="documents" element={<DocumentsPage />} />
         <Route path="calendar" element={<CalendarPage />} />
         <Route path="family" element={<FamilyPage />} />
-        <Route path="videos" element={<VideosPage />} />
-        <Route path="videos/:id" element={<VideoDetailPage />} />
-        <Route path="links" element={<LinksPage />} />
-        <Route path="photos" element={<PhotosPage />} />
-        <Route path="notes" element={<NotesPage />} />
-        <Route path="search" element={<SearchPage />} />
+        <Route path="mehr" element={<MorePage onLogout={logout} />} />
+        <Route path="teilen" element={<ShareGuidePage />} />
+        <Route path="videos/:id" element={<OldVideo />} />
         <Route path="voice" element={<VoicePage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>

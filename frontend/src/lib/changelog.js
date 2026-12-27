@@ -5,6 +5,16 @@
 export const changelog = [
   {
     date: '2026-12-27',
+    title: 'Neues Wissen: Bilder, eine Suche, ein Plus',
+    changes: [
+      'Die App startet direkt mit deinem Wissen als Bilderwand',
+      'Eine Suche für alles, auch für Wortteile und was in deinen Videos gesagt wird',
+      'Abgelaufene Vorschaubilder werden wieder geladen',
+      'Links, Notizen und Fotos über ein einziges Plus merken',
+    ],
+  },
+  {
+    date: '2026-12-27',
     title: 'Gesundheit: Atlas trägt ein, alles auf einen Blick',
     changes: [
       'Sprechen oder tippen, was los ist: Atlas macht daraus Einträge, auch mehrere auf einmal',
