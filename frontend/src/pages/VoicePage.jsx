@@ -1,247 +1,133 @@
-import { useEffect, useRef, useState } from 'react'
-import { createListener, isVoiceSupported, speak, stopSpeaking } from '../lib/voice'
-import { chat, getApiKey } from '../lib/claude'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import HubIcon from '../components/HubIcon'
+import { puk } from '../lib/puk'
+import { canRecord, startRecording } from '../lib/recorder'
+import { canSpeak, speak, stopSpeaking, unlockVoice } from '../lib/voice'
 
-const SYSTEM_PROMPT = `Du bist Paperclip, ein persönlicher Sprach-Assistent des Nutzers.
-Du führst ein natürliches, freundliches Gespräch auf Deutsch.
-Halte Antworten kurz und gesprochen-klingend (1–3 Sätze), weil sie vorgelesen werden.
-Keine Markdown-Formatierung, keine Aufzählungszeichen, keine Emojis.`
-
-const WAKE_WORDS = ['paperclip', 'paperclipp', 'paper clip', 'peperclip']
+const QUIET = 'fh_puk_quiet'
+const open = message => ['waiting', 'working'].includes(message.status)
 
 export default function VoicePage() {
-  const [supported] = useState(() => isVoiceSupported())
-  const [active, setActive] = useState(false)
-  const [requireWake, setRequireWake] = useState(false)
-  const [interim, setInterim] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [hasKey, setHasKey] = useState(() => !!getApiKey())
-  const [messages, setMessages] = useState([]) // [{ role, content, ts }]
+  const [state, setState] = useState(null) // null | { allowed, online, messages }
+  const [step, setStep] = useState('idle') // idle | recording | sending
+  const [text, setText] = useState('')
+  const [problem, setProblem] = useState('')
+  const [quiet, setQuiet] = useState(() => localStorage.getItem(QUIET) === '1')
+  const [speaking, setSpeaking] = useState(null)
+  const recording = useRef(null), alive = useRef(true), field = useRef(null), end = useRef(null)
+  const expected = useRef(new Set()), silent = useRef(quiet), unsent = useRef(null)
 
-  const listenerRef = useRef(null)
-  const busyRef = useRef(false)
-  const messagesRef = useRef([])
-  const requireWakeRef = useRef(false)
-  const bottomRef = useRef(null)
-
-  useEffect(() => { messagesRef.current = messages }, [messages])
-  useEffect(() => { requireWakeRef.current = requireWake }, [requireWake])
-  useEffect(() => { busyRef.current = busy }, [busy])
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [messages, interim])
-
-  useEffect(() => {
-    return () => {
-      listenerRef.current?.abort()
-      stopSpeaking()
-    }
-  }, [])
-
-  function extractAfterWake(text) {
-    const lower = text.toLowerCase()
-    for (const w of WAKE_WORDS) {
-      const idx = lower.indexOf(w)
-      if (idx !== -1) return text.slice(idx + w.length).replace(/^[\s,.!?:;-]+/, '').trim()
-    }
-    return null
-  }
-
-  async function handleUtterance(rawText) {
-    const text = rawText.trim()
-    if (!text) return
-    // Nichts senden, solange die Antwort läuft – Mikro fängt sonst sich selbst auf.
-    if (busyRef.current) return
-
-    let prompt = text
-    if (requireWakeRef.current) {
-      const extracted = extractAfterWake(text)
-      if (!extracted) return // ignorieren, kein Wake-Word
-      prompt = extracted
-      if (!prompt) return
-    }
-
-    setInterim('')
-    const userMsg = { role: 'user', content: prompt, ts: Date.now() }
-    const nextHistory = [...messagesRef.current, userMsg]
-    setMessages(nextHistory)
-    setBusy(true)
-    setError('')
-
+  const say = useCallback(message => { setSpeaking(message.id); speak(message.answer, () => setSpeaking(now => (now === message.id ? null : now))) }, [])
+  const load = useCallback(async () => {
     try {
-      const apiMessages = nextHistory.map(m => ({ role: m.role, content: m.content }))
-      const reply = await chat(apiMessages, { system: SYSTEM_PROMPT, maxTokens: 400 })
-      const botMsg = { role: 'assistant', content: reply, ts: Date.now() }
-      setMessages(prev => [...prev, botMsg])
-      speak(reply, {
-        lang: 'de-DE',
-        onEnd: () => { setBusy(false) },
-      })
-    } catch (err) {
-      setError(err.message || 'Fehler bei der Anfrage.')
-      setBusy(false)
-    }
-  }
+      const next = await puk.state()
+      if (!alive.current) return
+      setState(next)
+      // Nur Antworten auf Fragen vorlesen, die hier gerade gestellt wurden.
+      for (const message of next.messages || []) {
+        if (open(message) || !expected.current.delete(message.id)) continue
+        if (message.answer && !silent.current) say(message)
+      }
+    } catch (error) { if (alive.current) setState(old => { if (!old) setProblem(error.message); return old }) }
+  }, [say])
+  useEffect(() => {
+    alive.current = true
+    load()
+    return () => { alive.current = false; recording.current?.cancel(); stopSpeaking() }
+  }, [load])
 
-  function startCall() {
-    setError('')
-    if (!getApiKey()) {
-      setError('Bitte zuerst in den Einstellungen einen Anthropic-API-Key hinterlegen.')
-      return
-    }
+  const messages = state?.messages || []
+  const waiting = messages.some(open)
+  useEffect(() => {
+    if (!state?.allowed) return
+    const timer = setInterval(() => { if (!document.hidden) load() }, waiting ? 1500 : 30_000)
+    return () => clearInterval(timer)
+  }, [waiting, state?.allowed, load])
+  const last = messages.at(-1)
+  useEffect(() => { end.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [last?.id, last?.status])
+
+  async function send(message) {
+    setStep('sending'); setProblem('')
+    const id = crypto.randomUUID()
     try {
-      const listener = createListener({
-        lang: 'de-DE',
-        onUtterance: handleUtterance,
-        onInterim: (t) => setInterim(t),
-        onError: (e) => setError('Mikrofon-Fehler: ' + e),
-      })
-      listenerRef.current = listener
-      listener.start()
-      setActive(true)
-    } catch (err) {
-      setError(err.message)
-    }
+      expected.current.add(id)
+      await puk.send({ id, ...message })
+      unsent.current = null
+      setText('')
+      await load()
+    } catch (error) {
+      expected.current.delete(id)
+      // Eine Aufnahme geht nicht verloren, nur weil das Netz kurz weg war.
+      unsent.current = message.audio && !['silence', 'hearing'].includes(error.stage) ? message : null
+      setProblem(error.message)
+    } finally { setStep('idle') }
+  }
+  async function record() {
+    stopSpeaking(); setSpeaking(null); setProblem('')
+    if (!canRecord()) { field.current?.focus(); return setProblem('Hier geht keine Aufnahme. Nutze das Mikrofon deiner Tastatur.') }
+    try {
+      recording.current = await startRecording({ onLimit: finish })
+      setStep('recording')
+    } catch { setProblem('Das Mikrofon ist nicht freigegeben. Du kannst tippen oder das Mikrofon deiner Tastatur nutzen.') }
+  }
+  async function finish() {
+    const active = recording.current
+    recording.current = null
+    if (!active) return
+    setStep('sending')
+    const audio = await active.stop().catch(() => null)
+    if (audio) return send({ audio })
+    setStep('idle'); setProblem('Ich habe nichts gehört. Bitte nochmals.')
+  }
+  function toggleVoice() {
+    const next = !quiet
+    silent.current = next; setQuiet(next); localStorage.setItem(QUIET, next ? '1' : '0')
+    if (next) { stopSpeaking(); setSpeaking(null) }
+  }
+  async function clear() {
+    if (!window.confirm('Den Verlauf hier löschen? Puk selbst vergisst dadurch nichts.')) return
+    try { await puk.clear(); await load() } catch (error) { setProblem(error.message) }
   }
 
-  function endCall() {
-    listenerRef.current?.abort()
-    listenerRef.current = null
-    stopSpeaking()
-    setActive(false)
-    setInterim('')
-    setBusy(false)
-  }
+  if (!state) return <div className="hub-page space-y-4"><h1 className="text-2xl font-bold">Puk</h1>
+    {problem ? <><p role="alert" className="text-red-600">{problem}</p><button className="hub-button" onClick={() => { setProblem(''); load() }}>Nochmals versuchen</button></> : <p className="text-muted">Verbinde …</p>}</div>
+  if (!state.allowed) return <div className="hub-page space-y-4"><h1 className="text-2xl font-bold">Puk</h1><p className="hub-card">Puk ist für dein Konto nicht eingerichtet.</p></div>
 
-  function clearChat() {
-    setMessages([])
-    setInterim('')
-    setError('')
-  }
+  const busy = step === 'sending' || waiting
+  return <div className="hub-page flex min-h-[calc(100dvh-9rem)] flex-col gap-4">
+    <header className="flex items-center gap-3">
+      <div className="min-w-0 flex-1"><h1 className="text-2xl font-bold">Puk</h1>
+        <p className="text-sm text-muted"><span aria-hidden="true" className={`mr-2 inline-block h-2 w-2 rounded-full ${state.online ? 'bg-green-600' : 'bg-red-600'}`} />{state.online ? 'Bereit' : 'Gerade nicht erreichbar'}</p></div>
+      {canSpeak() && <button type="button" className="min-h-[44px] rounded-full border border-line bg-elevated px-4 text-sm font-medium" aria-pressed={!quiet} onClick={toggleVoice}>{quiet ? 'Stimme aus' : 'Stimme an'}</button>}
+    </header>
 
-  if (!supported) {
-    return (
-      <div className="p-4 sm:p-6 md:p-8 max-w-3xl mx-auto">
-        <h2 className="text-2xl font-bold text-fg mb-4">Sprach-Assistent</h2>
-        <div className="bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-700/50 text-red-700 dark:text-red-200 rounded-xl p-4">
-          Dein Browser unterstützt die Web Speech API leider nicht.
-          Getestet funktioniert es aktuell am besten in Chrome/Edge (Desktop und Android).
-        </div>
-      </div>
-    )
-  }
-
-  return (
-    <div className="p-4 sm:p-6 md:p-8 max-w-3xl mx-auto flex flex-col min-h-[calc(100dvh-3.5rem)] md:min-h-[100dvh]">
-      <header className="mb-4 sm:mb-6">
-        <h2 className="text-2xl font-bold text-fg">Sprach-Assistent</h2>
-        <p className="text-sm text-muted mt-1">
-          Drücke auf „Anruf starten" und sprich einfach drauflos – Paperclip antwortet mit Stimme.
-        </p>
-      </header>
-
-      {!hasKey && (
-        <div className="bg-amber-900/30 border border-amber-700/50 text-amber-200 rounded-xl p-3 mb-4 text-sm">
-          Kein Anthropic-API-Key gesetzt. Trage ihn in <strong>Einstellungen</strong> ein, damit der Assistent antworten kann.
-        </div>
-      )}
-
-      <div className="flex flex-wrap gap-3 items-center mb-4">
-        {!active ? (
-          <button
-            onClick={startCall}
-            className="px-5 py-3 bg-green-600 hover:bg-green-700 text-white rounded-full font-semibold flex items-center gap-2"
-          >
-            <span className="inline-block w-3 h-3 bg-white rounded-full" />
-            Anruf starten
-          </button>
-        ) : (
-          <button
-            onClick={endCall}
-            className="px-5 py-3 bg-red-600 hover:bg-red-700 text-white rounded-full font-semibold flex items-center gap-2"
-          >
-            <span className="inline-block w-3 h-3 bg-white rounded-sm" />
-            Auflegen
-          </button>
-        )}
-
-        <label className="flex items-center gap-2 text-sm text-fg select-none">
-          <input
-            type="checkbox"
-            checked={requireWake}
-            onChange={e => setRequireWake(e.target.checked)}
-            className="w-4 h-4 accent-blue-600"
-          />
-          Nur auf „Paperclip…" reagieren
-        </label>
-
-        {messages.length > 0 && (
-          <button
-            onClick={clearChat}
-            className="ml-auto text-sm text-muted hover:text-fg"
-          >
-            Verlauf löschen
-          </button>
-        )}
-      </div>
-
-      {active && (
-        <div className="mb-3 text-xs text-muted flex items-center gap-2">
-          <span className={`inline-block w-2 h-2 rounded-full ${busy ? 'bg-amber-400' : 'bg-green-500 animate-pulse'}`} />
-          {busy ? 'Paperclip antwortet…' : 'Mikrofon aktiv – ich höre zu.'}
-        </div>
-      )}
-
-      {error && (
-        <div className="bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-700/50 text-red-700 dark:text-red-200 rounded-xl p-3 mb-3 text-sm">
-          {error}
-        </div>
-      )}
-
-      <div className="flex-1 bg-surface/50 border border-line rounded-xl p-3 sm:p-4 overflow-y-auto space-y-3">
-        {messages.length === 0 && !interim && (
-          <p className="text-subtle text-sm text-center py-8">
-            Noch keine Unterhaltung. Starte den Anruf und stelle deine erste Frage.
-          </p>
-        )}
-        {messages.map((m, i) => (
-          <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-            <div className={`max-w-[85%] px-4 py-2 rounded-2xl text-sm whitespace-pre-wrap ${
-              m.role === 'user'
-                ? 'bg-blue-600 text-white rounded-br-sm'
-                : 'bg-elevated text-fg rounded-bl-sm'
-            }`}>
-              {m.content}
-            </div>
-          </div>
-        ))}
-        {interim && (
-          <div className="flex justify-end">
-            <div className="max-w-[85%] px-4 py-2 rounded-2xl rounded-br-sm text-sm italic text-blue-700 dark:text-blue-200 bg-blue-600/30 border border-blue-600/40">
-              {interim}…
-            </div>
-          </div>
-        )}
-        <div ref={bottomRef} />
-      </div>
-
-      <p className="text-xs text-subtle mt-3">
-        Spracherkennung & -ausgabe laufen direkt im Browser (Web Speech API). Die Anfragen selbst gehen
-        mit deinem eigenen Anthropic-Key an die Claude-API.
-      </p>
-
-      {/* Hack: Re-check hasKey bei jeder Navigation hierher */}
-      <HasKeyProbe onChange={setHasKey} />
+    <div className="flex-1 space-y-3" role="log" aria-label="Gespräch mit Puk">
+      {!messages.length && <p className="py-10 text-center text-muted">Tippe auf Sprechen und frag Puk, was du wissen willst.</p>}
+      {messages.map(message => <div key={message.id} className="space-y-2">
+        <p className="ml-auto w-fit max-w-[88%] whitespace-pre-wrap break-words rounded-2xl bg-blue-600 px-4 py-2.5 text-white">{message.question}</p>
+        {open(message) ? <p className="text-sm text-muted">{message.status === 'working' ? 'Puk denkt nach …' : state.online ? 'Geht an Puk …' : 'Wartet, bis Puk wieder erreichbar ist …'}</p>
+          : message.answer ? <div><p className="w-fit max-w-[88%] whitespace-pre-wrap break-words rounded-2xl bg-elevated px-4 py-2.5">{message.answer.replace(/\*\*/g, '')}</p>
+            {canSpeak() && <button type="button" className="min-h-[44px] text-sm text-blue-600" onClick={() => { if (speaking === message.id) { stopSpeaking(); setSpeaking(null) } else say(message) }}>{speaking === message.id ? 'Stopp' : 'Vorlesen'}</button>}</div>
+            : <p className="w-fit max-w-[88%] rounded-2xl bg-elevated px-4 py-2.5 text-red-600">Puk hat nicht geantwortet. Falls du ihm etwas aufgetragen hast, prüf zuerst, ob es schon erledigt ist.</p>}
+      </div>)}
+      <div ref={end} />
     </div>
-  )
-}
 
-function HasKeyProbe({ onChange }) {
-  useEffect(() => {
-    const id = setInterval(() => onChange(!!getApiKey()), 1500)
-    return () => clearInterval(id)
-  }, [onChange])
-  return null
+    <div className="space-y-3">
+      {step === 'recording' && <p className="text-sm font-medium text-red-600" aria-live="polite">Ich höre zu. Tippe auf Fertig, wenn du alles gesagt hast.</p>}
+      {step === 'sending' && <p className="text-sm text-muted" aria-live="polite">Wird gesendet …</p>}
+      {problem && <div role="alert" className="rounded-xl bg-elevated px-4 py-3 text-sm">{problem}
+        {unsent.current && <button type="button" className="ml-2 min-h-[44px] font-semibold text-blue-600" onClick={() => { unlockVoice(); send(unsent.current) }}>Aufnahme nochmals senden</button>}</div>}
+      <form className="flex items-stretch gap-2" onSubmit={event => { event.preventDefault(); if (text.trim() && !busy) { unlockVoice(); send({ text: text.trim() }) } }}>
+        <textarea ref={field} rows={2} maxLength={4000} value={text} aria-label="Nachricht an Puk" placeholder="Frag Puk" disabled={step !== 'idle'}
+          className="hub-input !mt-0 min-w-0 flex-1 resize-none !text-base" onChange={event => setText(event.target.value)} />
+        {text.trim() && step !== 'recording'
+          ? <button className="hub-button w-20 shrink-0 !px-0" disabled={busy}>Senden</button>
+          : <button type="button" disabled={busy} onClick={() => { if (step === 'recording') { unlockVoice(); finish() } else record() }}
+            className={`flex w-20 shrink-0 flex-col items-center justify-center gap-1 rounded-xl text-sm font-semibold text-white disabled:opacity-50 ${step === 'recording' ? 'bg-red-600' : 'bg-blue-600'}`}>
+            <HubIcon name="voice" />{step === 'recording' ? 'Fertig' : 'Sprechen'}</button>}
+      </form>
+      {messages.length > 0 && !waiting && <button type="button" className="min-h-[44px] text-sm text-muted" onClick={clear}>Verlauf löschen</button>}
+    </div>
+  </div>
 }

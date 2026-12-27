@@ -33,6 +33,9 @@ export default function App() {
   const [renewal,setRenewal]=useState('idle')
   const account=useRef(null)
 
+  // Der frühere Sprach-Chat legte einen Schlüssel im Browser ab. Er wird nicht mehr gebraucht.
+  useEffect(() => { for (const name of ['kv_anthropic_key', 'kv_claude_model']) localStorage.removeItem(name) }, [])
+
   useEffect(() => {
     let cancelled = false
 
