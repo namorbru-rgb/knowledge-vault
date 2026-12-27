@@ -1,6 +1,14 @@
 import { supabase as sb } from './supabase'
 async function result(query) { const { data, error } = await query; if (error) throw new Error(error.message); return data }
 async function uid() { const { data: { user }, error } = await sb.auth.getUser(); if (error || !user) throw new Error('Bitte erneut anmelden.'); return user.id }
+async function askAi(body) {
+  const { data, error } = await sb.functions.invoke('family-chat', { body })
+  if (error || !data) {
+    const problem = await error?.context?.json?.().catch(() => null)
+    throw Object.assign(new Error('Die KI antwortet gerade nicht.'), { limit: problem?.stage === 'provider_limit', resets: problem?.resets || null })
+  }
+  return data
+}
 export const family = {
   userId: uid,
   persons: () => result(sb.from('kv_persons').select('*').in('fh_kind', ['self','child','care']).order('name')),
@@ -32,12 +40,17 @@ export const family = {
       return id
     }
   },
-  healthChat: async body => {
-    const { data, error } = await sb.functions.invoke('family-chat', { body })
-    if (error || !data) {
-      const problem = await error?.context?.json?.().catch(() => null)
-      throw Object.assign(new Error('Die KI antwortet gerade nicht.'), { limit: problem?.stage === 'provider_limit', resets: problem?.resets || null })
-    }
+  healthChat: body => askAi(body),
+  // Macht aus einem Satz oder einer Aufnahme Termine. Gespeichert wird erst danach in der App.
+  calendarChat: async body => {
+    const answer = await askAi({ ...body, mode: 'calendar' })
+    if (!Array.isArray(answer.events)) throw new Error('Die KI antwortet gerade nicht.')
+    return answer
+  },
+  // Eigene Termine aus KAMA-net, nur zum Anzeigen. Ohne verknüpftes Konto ist die Liste leer.
+  companyCalendar: async () => {
+    const { data, error } = await sb.functions.invoke('family-calendar', { body: {} })
+    if (error || !Array.isArray(data?.entries)) throw new Error('KAMA-net antwortet gerade nicht.')
     return data
   },
   // Ist die KI bereit? null, wenn sich das nicht feststellen lässt.

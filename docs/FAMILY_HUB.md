@@ -109,6 +109,21 @@ needs her chosen address. Children remain profiles under a caregiver, without lo
   `kv_capture_keys`) lets a Shortcut add one link or note. It can never read.
 - `kv_capture`, `kv_preview_claim` and `kv_preview_save` are for the service role only.
 
+## Kalender: one sentence and KAMA-net
+
+- "Neuer Termin" takes a spoken or typed sentence. `family-chat` with `mode: 'calendar'`
+  (`calendar.mjs`) only proposes events; the app saves them with the person's own rights.
+  Without the AI service `frontend/src/lib/eventSentence.js` reads simple sentences on the
+  device. `GET family-chat?calendar=1` checks the live service with an invented sentence.
+- `family-calendar` shows a person's own appointments from KAMA-net. It only reads, and the
+  Hub stores no copy, so nobody else in the family can see them.
+- Hub and KAMA-net accounts of one person differ. The link is server-controlled:
+  `auth.users.raw_app_meta_data.kama_calendar = {"users": [app user ids], "employees": [employee ids]}`.
+  Never derive it from anything the person can edit. Remove the key to disconnect.
+- iCloud, Google and Outlook calendars are connected in KAMA-net (Kalender, "Kalender
+  verbinden"). They are read there every hour and reach the Hub the same way.
+- Company tasks and installation plans are not appointments and are not shown.
+
 ## Reminders, AI and API operation
 
 Health supports symptoms/intensity/timeline, cases, visits, hospitalisations,

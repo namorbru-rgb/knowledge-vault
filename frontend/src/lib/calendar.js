@@ -9,12 +9,12 @@ export function calendarEntries(resources) {
     if (calendarKinds.includes(row.kind)) {
       const at = new Date(row.occurred_at)
       const allDay = row.details?.all_day === true
-      entries.push({ id: row.id, day: dayKey(at), time: allDay ? '' : `${pad(at.getHours())}:${pad(at.getMinutes())}`, title: row.title, type: row.kind, row })
+      entries.push({ id: row.id, day: dayKey(at), time: allDay ? '' : `${pad(at.getHours())}:${pad(at.getMinutes())}`, until: allDay ? '' : row.details?.end_time || '', title: row.title, type: row.kind, row })
     } else if (row.kind === 'document' && row.expires_on) {
       entries.push({ id: `${row.id}:expiry`, day: row.expires_on, time: '', title: `${row.title} läuft ab`, type: 'expiry', row })
     }
   }
-  return entries.sort((a, b) => a.day.localeCompare(b.day) || a.time.localeCompare(b.time) || a.title.localeCompare(b.title))
+  return inOrder(entries)
 }
 
 // Sechs Wochen ab Montag; feste Höhe, damit die Seite beim Blättern nicht springt.
@@ -32,3 +32,17 @@ export function eventStart(day, time) {
   if (Number.isNaN(at.getTime())) throw new Error('Bitte ein gültiges Datum wählen.')
   return at.toISOString()
 }
+
+// Termine aus KAMA-net werden nur angezeigt. Mehrtägige stehen an jedem Tag.
+export function companyEntries(list) {
+  return list.flatMap(item => {
+    const entries = []
+    for (const at = new Date(`${item.day}T12:00`); entries.length < 62; at.setDate(at.getDate() + 1)) {
+      const day = dayKey(at)
+      if (entries.length && day > item.last_day) break
+      entries.push({ id: `kama:${item.id}:${day}`, day, time: day === item.day ? item.time : '', until: item.day === item.last_day ? item.end_time : '', title: item.title, type: 'company' })
+    }
+    return entries
+  })
+}
+export const inOrder = entries => [...entries].sort((a, b) => a.day.localeCompare(b.day) || a.time.localeCompare(b.time) || a.title.localeCompare(b.title))

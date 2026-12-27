@@ -5,6 +5,15 @@
 export const changelog = [
   {
     date: '2026-12-27',
+    title: 'Kalender: Termine sprechen und KAMA-net sehen',
+    changes: [
+      'Sag oder tippe «Zahnarzt am Dienstag um 14 Uhr», der Termin ist sofort eingetragen',
+      'Termine lassen sich ändern, nicht nur löschen',
+      'Deine eigenen Termine aus KAMA-net erscheinen im Kalender, nur für dich sichtbar',
+    ],
+  },
+  {
+    date: '2026-12-27',
     title: 'Gesundheit: Berichtigen in eigenen Worten',
     changes: [
       '«Es ist links, nicht rechts» berichtigt den bestehenden Vorfall samt verbundenen Einträgen',

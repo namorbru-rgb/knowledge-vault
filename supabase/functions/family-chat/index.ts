@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.117.3'
 import { audioMessage, buildPrompt, MODEL, readAnswer, readFailure, readLimit, readRequest } from './chat.mjs'
+import { buildCalendarPrompt, readCalendarAnswer } from './calendar.mjs'
 
 // Gesundheits-Chat des Family Hub, bewusst getrennt vom Firmen-Atlas: keine Firmenwerkzeuge, kein Verlauf auf dem Server,
 // keine Inhalte im Protokoll. Alle Datenbankzugriffe laufen mit der Anmeldung der Person, nie mit dem Dienstschlüssel.
@@ -57,6 +58,15 @@ async function selfTest() {
   const answer = status === 200 ? readAnswer(output, context) : null
   return { ok: answer?.create.length === 2, stage, ms: Date.now() - started, answer }
 }
+// Mit ?calendar=1 ein erfundener Terminsatz.
+async function calendarTest() {
+  const context = { persons: [{ id: 't', name: 'Test' }], person: 'Test', personId: 't', today: '2026-01-10' }
+  const started = Date.now()
+  const { status, output, stage } = await ask([{ role: 'system', content: buildCalendarPrompt(context) }, { role: 'user', content: 'Zahnarzt am Dienstag um 14 Uhr und am Freitag halb acht Elternabend' }], true)
+    .catch(() => ({ status: 0, output: '', stage: 'provider_0' }))
+  const answer = status === 200 ? readCalendarAnswer(output, context) : null
+  return { ok: answer?.events.map(e => `${e.day} ${e.time}`).join() === '2026-01-13 14:00,2026-01-16 19:30', stage, ms: Date.now() - started, answer }
+}
 
 Deno.serve(async (req: Request) => {
   const origin = req.headers.get('origin') || ''
@@ -69,8 +79,8 @@ Deno.serve(async (req: Request) => {
     return reply((await limit.result) ?? { ready: null, resets: null })
   }
   if (req.method === 'GET') {
-    const kind = new URL(req.url).searchParams.has('audio') ? 'audio' : 'text'
-    if (Date.now() - (checks.get(kind)?.at ?? 0) > 60_000) checks.set(kind, { at: Date.now(), result: kind === 'audio' ? voiceTest() : selfTest() })
+    const wanted = new URL(req.url).searchParams, kind = wanted.has('audio') ? 'audio' : wanted.has('calendar') ? 'calendar' : 'text'
+    if (Date.now() - (checks.get(kind)?.at ?? 0) > 60_000) checks.set(kind, { at: Date.now(), result: kind === 'audio' ? voiceTest() : kind === 'calendar' ? calendarTest() : selfTest() })
     const result = await checks.get(kind)!.result
     return reply(result, result.ok ? 200 : 503)
   }
@@ -91,7 +101,10 @@ Deno.serve(async (req: Request) => {
 
     stage = 'input'
     if (Number(req.headers.get('content-length') || 0) > 5_000_000) return reply({ error: 'Request too large' }, 413)
-    const input = readRequest(await req.json().catch(() => null))
+    const body = await req.json().catch(() => null)
+    const input = readRequest(body)
+    // Der Kalender nutzt denselben Weg mit eigenem Auftrag. Gesundheitsangaben gehen dabei nicht mit.
+    const calendar = body?.mode === 'calendar'
     if (!input) return reply({ error: 'Message required' }, 400)
     const persons = profiles.data as Array<{ id: string; name: string }>
     const person = persons.find(p => p.id === input.personId)
@@ -106,11 +119,11 @@ Deno.serve(async (req: Request) => {
 
     stage = 'context'
     // Das Modell erhält nur Namen und Titel offener Vorfälle, keine früheren Einträge.
-    const { data: rows } = await db.from('fh_resources').select('id,title,person_id,details').eq('kind', 'case').in('person_id', persons.map(p => p.id)).order('occurred_at', { ascending: false }).limit(30)
+    const { data: rows } = calendar ? { data: [] } : await db.from('fh_resources').select('id,title,person_id,details').eq('kind', 'case').in('person_id', persons.map(p => p.id)).order('occurred_at', { ascending: false }).limit(30)
     const cases = (rows || []).filter(r => r.details?.status !== 'closed')
     const today = input.today || new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich' }).format(new Date())
     const context = { persons, person: person.name, personId: person.id, cases, entries: input.entries, today }
-    const messages: Array<Record<string, unknown>> = [{ role: 'system', content: buildPrompt(context) }, ...input.messages]
+    const messages: Array<Record<string, unknown>> = [{ role: 'system', content: calendar ? buildCalendarPrompt(context) : buildPrompt(context) }, ...input.messages]
     if (input.audio) messages.push(audioMessage(input.audio))
 
     stage = 'provider'
@@ -120,7 +133,7 @@ Deno.serve(async (req: Request) => {
       return reply({ error: 'Request failed', stage: result.stage, resets: result.resets }, 502)
     }
     stage = 'answer'
-    const answer = readAnswer(result.output, context)
+    const answer = calendar ? readCalendarAnswer(result.output, context) : readAnswer(result.output, context)
     if (!answer) throw new Error(stage)
     return reply(answer)
   } catch {
