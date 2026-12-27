@@ -5,6 +5,15 @@
 export const changelog = [
   {
     date: '2026-12-27',
+    title: 'Gesundheit: Atlas trägt ein, alles auf einen Blick',
+    changes: [
+      'Sprechen oder tippen, was los ist: Atlas macht daraus Einträge, auch mehrere auf einmal',
+      'Übersicht pro Person: wie es geht, was ansteht, was wann war und wo am Körper',
+      'Zusammengehöriges liegt beim selben Vorfall, mit Terminen, Fotos und Berichten',
+    ],
+  },
+  {
+    date: '2026-12-27',
     title: 'Kalender und klare Transkript-Anzeige',
     changes: [
       'Neuer Kalender mit Terminen, Arztbesuchen und ablaufenden Dokumenten',
