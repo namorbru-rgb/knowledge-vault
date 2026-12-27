@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { calendarEntries, dayKey, eventStart, monthDays } from '../frontend/src/lib/calendar.js'
+import { calendarEntries, dayKey, eventStart, monthDays, monthWeeks } from '../frontend/src/lib/calendar.js'
 import { transcriptMessage } from '../frontend/src/lib/transcriptStatus.js'
 
 test('calendar shows appointments and document expiry, sorted, without other health data', () => {
@@ -36,4 +36,7 @@ test('transcript messages explain the real state', () => {
   assert.match(transcriptMessage({ transcript_status:'pending', transcript_error:'authentication_required: x' }), /Anmeldung/)
   assert.match(transcriptMessage({ transcript_status:'pending' }), /wartet/)
   assert.match(transcriptMessage({ transcript_status:'processing', transcript_error:'downloader_failed' }), /in Verarbeitung/)
+})
+test('the compact month shows only its own weeks', () => {
+  assert.deepEqual([[2027, 1], [2026, 11], [2026, 10]].map(([y, m]) => monthWeeks(y, m).length), [4, 5, 6])
 })

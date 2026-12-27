@@ -7,7 +7,7 @@ import HubIcon from '../HubIcon'
 const NO_MIC = 'Nutze das Mikrofon deiner Tastatur oder tippe den Termin.'
 
 // Ein Satz genügt: sprechen oder tippen, der Termin wird sofort eingetragen und lässt sich zurücknehmen.
-export default function EventCapture({ persons, personId, onEvents, children }) {
+export default function EventCapture({ persons, personId, onEvents }) {
   const [text, setText] = useState('')
   const [state, setState] = useState('idle') // idle | recording | busy
   const [note, setNote] = useState(null) // { text, failed, audio }
@@ -34,7 +34,7 @@ export default function EventCapture({ persons, personId, onEvents, children }) 
     }
     const heard = said || answer.heard
     try {
-      const missing = await onEvents(answer.events, heard)
+      const missing = await onEvents(answer.events, heard, answer.reply)
       // Was nicht vollständig eingetragen wurde, bleibt als Text stehen.
       setText(missing > 1 || !answer.events.length ? heard : '')
       setNote({ text: [audio && heard && `Verstanden: «${heard}»`, answer.reply].filter(Boolean).join(' '), failed: !answer.events.length })
@@ -62,10 +62,9 @@ export default function EventCapture({ persons, personId, onEvents, children }) 
     setState('idle'); setNote({ failed: true, text: 'Ich habe nichts gehört. Bitte nochmals.' })
   }
 
-  return <section className="hub-card space-y-3" aria-labelledby="event-capture">
-    <h2 id="event-capture" className="font-semibold">Neuer Termin</h2>
+  return <div className="space-y-3">
     <form className="flex items-stretch gap-2" onSubmit={e => { e.preventDefault(); if (text.trim()) send(text.trim()) }}>
-      <textarea ref={field} rows={2} value={text} maxLength={1500} aria-labelledby="event-capture" disabled={busy || state === 'recording'}
+      <textarea ref={field} rows={2} value={text} maxLength={1500} aria-label="Termin in einem Satz" disabled={busy || state === 'recording'}
         className="hub-input !mt-0 min-w-0 flex-1 resize-none !text-base" placeholder="Zahnarzt am Dienstag um 14 Uhr"
         onChange={e => setText(e.target.value)} />
       {text.trim() && state !== 'recording'
@@ -79,6 +78,5 @@ export default function EventCapture({ persons, personId, onEvents, children }) 
     {state === 'recording' && <p className="text-sm font-medium text-red-600" aria-live="polite">Ich höre zu. Tippe auf Fertig, wenn du alles gesagt hast.</p>}
     {note?.text && <p role={note.failed ? 'alert' : 'status'} className={`text-sm ${note.failed ? 'text-red-600' : 'text-muted'}`}>{note.text}</p>}
     {note?.audio && <button type="button" className="min-h-[44px] text-sm text-blue-600" disabled={busy} onClick={() => send('', note.audio)}>Aufnahme nochmals senden</button>}
-    {children}
-  </section>
+  </div>
 }

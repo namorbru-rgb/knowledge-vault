@@ -15,7 +15,10 @@ const underMore = ['/mehr', '/documents', '/family', '/settings', '/voice', '/te
 export default function Layout() {
   const [adding, setAdding] = useState(false)
   const { pathname } = useLocation()
-  useEffect(() => { window.scrollTo(0, 0) }, [pathname])
+  // Im Kalender legt das Plus einen Termin an, überall sonst merkt es sich etwas.
+  const [newEvent, setNewEvent] = useState(false)
+  const inCalendar = pathname === '/calendar'
+  useEffect(() => { window.scrollTo(0, 0); setNewEvent(false) }, [pathname])
   const active = to => (to === '/' ? pathname === '/' || pathname.startsWith('/wissen/')
     : to === '/mehr' ? underMore.includes(pathname) : pathname === to)
   const link = item => <NavLink key={item.to} to={item.to} className={active(item.to) ? 'active' : ''} aria-current={active(item.to) ? 'page' : undefined}>
@@ -29,10 +32,10 @@ export default function Layout() {
       <button className="hub-button flex items-center justify-center gap-2 mb-3" onClick={() => setAdding(true)}><HubIcon name="plus" />Merken</button>
       <nav aria-label="Bereiche" className="contents">{areas.map(link)}</nav>
     </aside>
-    <main className="flex-1 min-w-0 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-0 pt-[env(safe-area-inset-top)]"><Outlet /></main>
+    <main className="flex-1 min-w-0 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-0 pt-[env(safe-area-inset-top)]"><Outlet context={{ newEvent, setNewEvent }} /></main>
     <nav aria-label="Hauptnavigation" className="app-nav">
       {areas.slice(0, 2).map(link)}
-      <button className="app-add" aria-label="Merken" onClick={() => setAdding(true)}><HubIcon name="plus" className="w-7 h-7" /></button>
+      <button className="app-add" aria-label={inCalendar ? 'Neuer Termin' : 'Merken'} onClick={() => (inCalendar ? setNewEvent(true) : setAdding(true))}><HubIcon name="plus" className="w-7 h-7" /></button>
       {areas.slice(2).map(link)}
     </nav>
     {adding && <AddSheet onClose={() => setAdding(false)} />}
