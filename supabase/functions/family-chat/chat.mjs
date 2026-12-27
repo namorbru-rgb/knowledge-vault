@@ -21,6 +21,8 @@ export function readRequest(body) {
   return { messages, audio, entries, personId: String(body?.personId ?? ''), today: day(body?.today) }
 }
 
+export const audioMessage = data => ({ role: 'user', content: [{ type: 'text', text: 'Aufnahme, meist Schweizerdeutsch oder Deutsch:' }, { type: 'input_audio', input_audio: { data, format: 'wav' } }] })
+
 export function buildPrompt({ persons, person, cases, entries, today }) {
   const weekday = new Date(`${today}T12:00Z`).toLocaleDateString('de-CH', { weekday: 'long', timeZone: 'UTC' })
   return `Du bist Atlas, der Helfer im privaten Gesundheitstagebuch einer Familie. Aus dem, was jemand schildert, machst du Einträge.

@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises'
 import { test, expect } from '@playwright/test'
 const me='00000000-0000-4000-8000-000000000001', self='00000000-0000-4000-8000-000000000011', care='00000000-0000-4000-8000-000000000012'
 const user={ id:me,aud:'authenticated',role:'authenticated',email:'synthetic@example.invalid',app_metadata:{},user_metadata:{},created_at:new Date().toISOString() }
@@ -44,6 +45,10 @@ async function open(page, rows, chat = null, legacy = false, limited = false) {
   await page.getByRole('navigation',{name:'Hauptnavigation'}).getByRole('link',{name:'Gesundheit'}).click()
 }
 const row=(id,person_id,kind,title,occurred_at,details={})=>({id,person_id,owner_id:me,kind,title,occurred_at,intensity:null,details,created_at:occurred_at})
+
+// Künstliches Mikrofon: ein Testton des Browsers oder die Datei in HUB_TEST_MIC.
+test.use({ permissions:['microphone'], launchOptions:{ executablePath:process.env.HUB_CHROMIUM, args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream',
+  ...(process.env.HUB_TEST_MIC ? [`--use-file-for-fake-audio-capture=${process.env.HUB_TEST_MIC}%noloop`] : [])] } })
 
 test('chat records at once, links to the open case, corrects and undoes', async ({ page }) => {
   const rows=[row('case',self,'case','Testunfall',day(-20),{body_region:'Fuss',status:'active'})], asked=[]
@@ -174,4 +179,22 @@ test('overview of a cared-for person: state, tasks, what belongs together, histo
   await state.getByRole('button',{name:'Schmerzen im Knie (links) ist vorbei'}).click()
   await expect(state.getByRole('button',{name:'Knie links'})).toHaveCount(0)
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true)
+})
+
+test('a voice message reaches the chat service as WAV and is saved', async ({ page }) => {
+  const rows=[], asked=[]
+  await open(page,rows,body=>{ asked.push(body); return {heard:'Seit heute Husten',reply:'Gute Besserung.',personId:self,change:[],
+    create:[{kind:'symptom',title:'Husten',body_region:null,side:null,intensity:null,from_date:isoDay(0),to_date:null,ongoing:true,time:null,notes:'',case_id:null}]} })
+  await page.getByRole('button',{name:'Sprechen'}).click()
+  await expect(page.getByText('Ich höre zu.')).toBeVisible()
+  await page.waitForTimeout(Number(process.env.HUB_TEST_MS)||1200)
+  await page.getByRole('button',{name:'Fertig'}).click()
+  await expect(page.getByRole('log')).toContainText('Seit heute Husten')
+  const wav=Buffer.from(asked[0].audio,'base64')
+  expect(wav.subarray(0,4).toString()).toBe('RIFF')
+  expect(wav.readUInt32LE(24)).toBe(16000)
+  expect(wav.length).toBeGreaterThan(16000)
+  expect(wav.subarray(44).some(byte=>byte!==0)).toBe(true)
+  if (process.env.HUB_TEST_OUT) await writeFile(process.env.HUB_TEST_OUT,wav)
+  expect(rows.map(r=>r.title)).toEqual(['Husten'])
 })
