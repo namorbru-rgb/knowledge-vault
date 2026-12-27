@@ -10,3 +10,8 @@ Deployment also stores newly generated VAPID/cron credentials in Supabase Vault 
 registers a one-minute cron job; credential values are never committed. Existing
 Knowledge data and Storage metadata are snapshotted in a non-exposed backup schema
 before the first live application. Real profiles are created explicitly by users.
+
+Later: `20261227130000_knowledge_library.sql` adds the Wissen library (search, topics,
+preview pictures, saving, AI access) and `20261227131000_knowledge_preview_cron.sql` its
+background job. Deploy the function `knowledge-inbox` before the job, and both
+migrations before a frontend that uses them.

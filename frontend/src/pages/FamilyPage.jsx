@@ -3,6 +3,7 @@ import { family } from '../lib/family'
 import PasswordSettings from '../components/PasswordSettings'
 import PasskeySettings from '../components/PasskeySettings'
 import FamilyAdminPanel from '../components/FamilyAdminPanel'
+import KnowledgeSharing from '../components/KnowledgeSharing'
 
 export default function FamilyPage() {
   const [persons, setPersons] = useState([])
@@ -43,11 +44,12 @@ export default function FamilyPage() {
   return <div className="hub-page space-y-5">
     <header className="space-y-2">
       <h1 className="text-2xl font-bold">Meine Familie</h1>
-      <p className="text-muted">Familienmitglieder und Zugänge an einem Ort verwalten.</p>
+      <p className="text-muted">Wer gehört dazu, und wer darf was sehen.</p>
     </header>
     {error && <p className="text-red-600" role="alert">{error}</p>}
     {info && <p className="text-green-700" role="status">{info}</p>}
 
+    <KnowledgeSharing />
     {import.meta.env.VITE_PASSKEY_ENABLED === 'true' && <PasskeySettings />}
     <FamilyAdminPanel />
 
@@ -70,7 +72,7 @@ export default function FamilyPage() {
       })}>
         <p className="text-sm text-muted">Du gehörst noch keiner Familie an. Nur einmal einrichten.</p>
         <label className="hub-label">Familienname
-          <input className="hub-input" required value={familyName} onChange={event => setFamilyName(event.target.value)} placeholder="z. B. Bruderer" />
+          <input className="hub-input" required value={familyName} onChange={event => setFamilyName(event.target.value)} placeholder="z. B. Muster" />
         </label>
         <label className="hub-label">Dein Vorname
           <input className="hub-input" required value={displayName} onChange={event => setDisplayName(event.target.value)} />

@@ -1,0 +1,170 @@
+import { test, expect } from '@playwright/test'
+import { backend, login, me, members, other } from '../helpers/browser.mjs'
+
+const id = n => `00000000-0000-4000-8000-0000000001${String(n).padStart(2, '0')}`
+const sample = [
+  ['video', 'Kartoffelbrot aus dem Topf, ganz ohne Kneten', 'Rezepte', ['#c98f4e', '#6e4423']],
+  ['video', 'Drei Übungen gegen verspannte Schultern', 'Bewegung', ['#7fb0c6', '#2d5870']],
+  ['note', 'Geschenkideen für den Frühling', null, null, 'Samenmischung, Holzkelle und ein Buch über Wildkräuter'],
+  ['video', 'Tomaten vorziehen: der richtige Zeitpunkt', 'Garten & Natur', ['#8db56a', '#32562f']],
+  ['link', 'Basteln mit Kastanien und Eicheln', 'Basteln', ['#b7895f', '#59391f']],
+  ['video', null, 'Gesundheit', null],
+  ['video', 'Lavendelsalbe selber machen', 'Haut & Haare', ['#a18cc4', '#4f3f78']],
+  ['video', 'Ordnung im Vorratsschrank in 20 Minuten', 'Haushalt', ['#d9cdb8', '#7f7460']],
+].map(([type, title, topic, colors, excerpt], n) => ({
+  type, id: id(n), title, excerpt: excerpt || null, url: type === 'note' ? null : type === 'link' ? 'https://bastelseite.example.com/kastanien' : `https://www.facebook.com/share/r/synthetic${n}/`,
+  preview_path: colors ? `${me}/${type}/${id(n)}` : null, topics: topic ? [topic] : [], created_at: `2026-12-${20 - n}T10:00:00Z`,
+  transcribed: type === 'video', mine: true, owner_name: 'Mara', spoken: null, colors,
+}))
+const picture = ([a, b]) => `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="500"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="400" height="500" fill="url(#g)"/><circle cx="200" cy="270" r="112" fill="${a}" opacity=".75"/><circle cx="200" cy="270" r="70" fill="${b}" opacity=".45"/></svg>`
+
+function world() {
+  const state = { items: sample.map(item => ({ ...item })), writes: [], ai: [], calls: [], people: [{ owner_id: me, recipient_id: other }] }
+  state.answer = (path, method, body) => {
+    if (path.startsWith('/storage/v1/object/sign/kv-previews') && method === 'POST')
+      return body.paths.map(p => ({ path: p, signedURL: `/object/sign/kv-previews/${p}?token=synthetic`, error: null }))
+    if (path.startsWith('/storage/v1/object/sign/')) return { type: 'image/svg+xml', file: picture(state.items.find(i => path.endsWith(i.id)).colors) }
+    if (path === '/rest/v1/fh_members') return members
+    if (path === '/rest/v1/fh_knowledge_shares') { if (method === 'POST') state.people.push(body); if (method === 'DELETE') state.people = []; return state.people }
+    if (path === '/rest/v1/kv_mcp_shares') { if (method === 'POST') state.ai.push(body); if (method === 'DELETE') state.ai = []; return state.ai }
+    if (path === '/rest/v1/rpc/kv_library') {
+      state.calls.push(body)
+      const q = body.p_query.trim().toLowerCase()
+      let items = state.items.filter(i => !q || `${i.title} ${i.excerpt}`.toLowerCase().includes(q))
+      if (q === 'verspannt') items = [state.items[1]]
+      if (q === 'rücken') items = [{ ...state.items[5], spoken: { start: 12, text: 'Bei Rückenschmerzen hilft Wärme und langsames Dehnen' } }]
+      const topics = ['Rezepte', 'Gesundheit', 'Bewegung', 'Garten & Natur', 'Basteln', 'Haushalt'].map(name => ({ name, count: items.filter(i => i.topics.includes(name)).length })).filter(t => t.count)
+      if (body.p_topic) items = items.filter(i => i.topics.includes(body.p_topic))
+      return { total: items.length, has_more: false, fuzzy: false, topics, items }
+    }
+    if (path === '/rest/v1/rpc/kv_library_item') {
+      const item = state.items.find(i => i.id === body.p_id)
+      return item && { ...item, content: item.excerpt, description: item.type === 'video' ? 'Schonend und ohne Geräte.' : null, notes: item.notes || null, transcript_status: 'done',
+        segments: item.type === 'video' ? ['Heute zeige ich euch etwas Einfaches.', 'Bei Rückenschmerzen hilft Wärme und langsames Dehnen.', 'Nehmt euch dafür jeden Abend zehn Minuten Zeit.'].map((text, i) => ({ start: i * 5, text })) : [] }
+    }
+    if (path === '/rest/v1/rpc/kv_find_url') { const found = state.items.find(i => i.url === body.p_url); return found ? { type: found.type, id: found.id } : null }
+    if (path === '/functions/v1/knowledge-inbox') { state.items[0].title = 'Neues Suppenrezept'; return { results: [] } }
+    if (path === '/functions/v1/family-admin') return { allowed: false }
+    if (/^\/rest\/v1\/kv_(videos|links|notes|capture_keys)$/.test(path) && method !== 'GET') {
+      state.writes.push({ path, method, body })
+      if (method !== 'POST' || path.endsWith('keys')) return null
+      const row = { type: path.endsWith('videos') ? 'video' : path.endsWith('links') ? 'link' : 'note', id: id(50 + state.writes.length), title: body.content || null, url: body.url || null, topics: [], created_at: '2026-12-27T10:00:00Z', mine: true, owner_name: 'Mara' }
+      state.items.unshift(row)
+      return row
+    }
+  }
+  return state
+}
+const shot = (page, name) => page.screenshot({ path: `test-results/${name}.png`, animations: 'disabled' })
+
+test('Wissen opens as a picture wall, finds spoken words and keeps the place', async ({ page }) => {
+  const state = world()
+  await backend(page, state.answer)
+  await login(page)
+  const wall = page.locator('.wall')
+  await expect(wall.locator('.tile')).toHaveCount(8)
+  await expect(wall.locator('img').first()).toBeVisible()
+  await expect(wall.getByText('Facebook-Video vom 15. Dezember 2026')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+  const ask = page.getByRole('region', { name: 'KI-Assistenten' })
+  await shot(page, 'wissen-frage')
+  await ask.getByRole('button', { name: 'Ja, erlauben' }).click()
+  await expect(ask).toHaveCount(0)
+  expect(state.ai).toEqual([{ owner_id: me, recipient_id: other }])
+  await shot(page, 'wissen')
+
+  await page.getByRole('button', { name: /^Rezepte/ }).click()
+  await expect(wall.locator('.tile')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Alles' }).click()
+  await page.getByLabel('Wissen durchsuchen').fill('Rücken')
+  await expect(page.getByText('1 Treffer zu «Rücken»')).toBeVisible()
+  await expect(wall.locator('mark')).toHaveText('Rückenschmerzen')
+  await shot(page, 'wissen-suche')
+  await wall.locator('.tile').click()
+  await expect(page.getByRole('heading', { name: 'Was im Video gesagt wird' })).toBeVisible()
+  await expect(page.locator('.reading mark').first()).toHaveText('Rückenschmerzen')
+  await page.getByRole('button', { name: 'Zurück' }).click()
+  await expect(page.getByLabel('Wissen durchsuchen')).toHaveValue('Rücken')
+  await page.getByLabel('Wissen durchsuchen').fill('gibtesnicht')
+  await expect(page.getByText('Nichts zu «gibtesnicht» gefunden')).toBeVisible()
+})
+
+test('one plus saves links and notes and recognises duplicates', async ({ page }) => {
+  const state = world()
+  await backend(page, state.answer)
+  await login(page)
+  const add = () => page.locator('.app-add').click()
+  await add()
+  await shot(page, 'merken')
+  await page.getByLabel('Link oder Notiz').fill('Schau mal https://www.facebook.com/share/v/neu123/')
+  await page.getByRole('button', { name: 'Link merken' }).click()
+  await expect(page.getByText('Neues Suppenrezept').first()).toBeVisible()
+  expect(state.writes[0]).toMatchObject({ path: '/rest/v1/kv_videos', body: { url: 'https://www.facebook.com/share/v/neu123/', user_id: me, transcript_status: 'pending' } })
+  expect(state.writes[1].body).toEqual({ notes: 'Schau mal' })
+  await page.getByRole('button', { name: 'Noch etwas merken' }).click()
+  await page.getByLabel('Link oder Notiz').fill('https://www.facebook.com/share/r/synthetic1/')
+  await page.getByRole('button', { name: 'Link merken' }).click()
+  await expect(page.getByRole('heading', { name: 'Das hast du schon' })).toBeVisible()
+  expect(state.writes).toHaveLength(2)
+  await page.getByRole('button', { name: 'Noch etwas merken' }).click()
+  await page.getByLabel('Link oder Notiz').fill('Milch kaufen')
+  await page.getByRole('button', { name: 'Merken', exact: true }).last().click()
+  await expect(page.getByRole('heading', { name: 'Gemerkt' })).toBeVisible()
+  expect(state.writes[2]).toMatchObject({ path: '/rest/v1/kv_notes', body: { content: 'Milch kaufen' } })
+})
+
+test('an entry can be annotated, sorted and removed', async ({ page }) => {
+  const state = world()
+  await backend(page, state.answer)
+  await login(page)
+  await page.locator('.tile', { hasText: 'Kartoffelbrot' }).click()
+  await expect(page.getByRole('link', { name: 'Video bei Facebook ansehen' })).toHaveAttribute('href', /facebook\.com/)
+  await shot(page, 'wissen-detail')
+  await page.getByLabel('Meine Notiz').fill('Mit Dinkelmehl probieren')
+  await expect(page.getByText('Gespeichert')).toBeVisible()
+  await page.getByRole('button', { name: 'Haushalt', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Haushalt', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  expect(state.writes.map(w => w.body)).toEqual([{ notes: 'Mit Dinkelmehl probieren' }, { topics: ['Rezepte', 'Haushalt'], topics_fixed: true }])
+  page.on('dialog', dialog => dialog.accept())
+  await page.getByRole('button', { name: 'Löschen' }).click()
+  await expect(page.getByLabel('Wissen durchsuchen')).toBeVisible()
+  expect(state.writes.at(-1).method).toBe('DELETE')
+})
+
+test('sharing, iPhone setup, dark view and logout live under Mehr', async ({ page }) => {
+  const state = world()
+  await backend(page, state.answer)
+  await login(page)
+  const nav = page.getByRole('navigation', { name: 'Hauptnavigation' })
+  await nav.getByRole('link', { name: 'Mehr' }).click()
+  await shot(page, 'mehr')
+  await page.getByRole('link', { name: /Aus Facebook merken/ }).click()
+  await page.getByRole('button', { name: 'Einrichtung starten' }).click()
+  await expect(page.getByText(/^merk_[A-Za-z0-9_-]{43}$/)).toBeVisible()
+  expect(state.writes[0].body.key_hash).toMatch(/^[0-9a-f]{64}$/)
+  await shot(page, 'teilen')
+  await nav.getByRole('link', { name: 'Mehr' }).click()
+  await page.getByRole('link', { name: /Familie/ }).click()
+  const ai = page.getByRole('switch', { name: 'KI-Assistenten von Tom dürfen mein Wissen lesen' })
+  await expect(ai).toHaveAttribute('aria-checked', 'false')
+  await ai.click()
+  await expect(ai).toHaveAttribute('aria-checked', 'true')
+  await page.getByRole('switch', { name: 'Tom darf mein Wissen lesen' }).click()
+  await expect(page.getByRole('switch', { name: 'Tom darf mein Wissen lesen' })).toHaveAttribute('aria-checked', 'false')
+  await expect(ai).toHaveAttribute('aria-checked', 'false')
+  await shot(page, 'familie')
+  await nav.getByRole('link', { name: 'Mehr' }).click()
+  await page.getByRole('button', { name: 'Dunkle Ansicht' }).click()
+  await nav.getByRole('link', { name: 'Wissen' }).click()
+  await expect(page.locator('.wall img').first()).toBeVisible()
+  await shot(page, 'wissen-dunkel')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await shot(page, 'wissen-desktop')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await nav.getByRole('link', { name: 'Mehr' }).click()
+  await page.getByRole('button', { name: 'Abmelden' }).click()
+  await expect(page.getByRole('button', { name: 'Anmelden', exact: true })).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  await shot(page, 'login')
+})

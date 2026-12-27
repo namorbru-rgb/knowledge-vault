@@ -140,3 +140,13 @@ test('preview reader decodes, cleans and refuses private addresses', async () =>
   const ok = await fetchPreview('https://beispiel.ch/a', async url => url.includes('cdn') ? new Response(jpeg) : new Response(html, { headers: { 'content-type': 'text/html' } }))
   assert.equal(ok.picture.type, 'image/jpeg')
 })
+
+test('app and server sort links the same way', async () => {
+  const source = await readFile(new URL('../frontend/src/lib/library.js', import.meta.url), 'utf8')
+  const start = source.indexOf('const VIDEO'), end = source.indexOf('/** Speichert einen Link')
+  const { readInput } = await import(`data:text/javascript,${encodeURIComponent(source.slice(start, end))}`)
+  for (const url of ['https://www.facebook.com/share/r/abc/', 'https://www.facebook.com/share/p/abc/', 'https://m.facebook.com/someone/videos/1/', 'https://fb.watch/x/',
+    'https://youtu.be/abc', 'https://www.youtube.com/@kanal', 'https://www.instagram.com/reel/abc/', 'https://vm.tiktok.com/abc/', 'https://www.srf.ch/news'])
+    assert.equal(readInput(`Schau: ${url}`).kind, kindOf(url), url)
+  assert.deepEqual(readInput('  Milch kaufen '), { kind: 'note', url: null, words: 'Milch kaufen' })
+})

@@ -1,0 +1,33 @@
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import HubIcon from '../components/HubIcon'
+import ChangelogModal from '../components/ChangelogModal'
+import { getInitialTheme, setTheme } from '../lib/theme'
+
+const areas = [
+  { to: '/documents', icon: 'documents', name: 'Dokumente', text: 'Ausweise, Berichte und Rechnungen' },
+  { to: '/family', icon: 'family', name: 'Familie', text: 'Wer sieht was, Profile und Passwörter' },
+]
+const extras = [
+  { to: '/teilen', icon: 'share', name: 'Aus Facebook merken', text: 'Teilen-Knopf auf dem iPhone einrichten' },
+  { to: '/settings', icon: 'spark', name: 'KI-Assistenten', text: 'Claude oder ChatGPT verbinden' },
+  { to: '/voice', icon: 'voice', name: 'Sprach-Chat', text: 'Mit dem Assistenten reden' },
+]
+const row = item => <Link key={item.to} to={item.to}><HubIcon name={item.icon} /><span className="flex-1"><strong>{item.name}</strong><small>{item.text}</small></span></Link>
+
+export default function MorePage({ onLogout }) {
+  const [theme, setLook] = useState(getInitialTheme)
+  const [history, setHistory] = useState(false)
+  function toggle() { const next = theme === 'dark' ? 'light' : 'dark'; setTheme(next); setLook(next) }
+  return <div className="hub-page space-y-6">
+    <h1 className="text-2xl font-bold">Mehr</h1>
+    <nav aria-label="Weitere Bereiche" className="rows">{areas.map(row)}</nav>
+    <nav aria-label="Einrichten" className="rows">{extras.map(row)}</nav>
+    <div className="rows">
+      <button onClick={toggle}><HubIcon name={theme === 'dark' ? 'sun' : 'moon'} /><strong>{theme === 'dark' ? 'Helle Ansicht' : 'Dunkle Ansicht'}</strong></button>
+      <button onClick={() => setHistory(true)}><HubIcon name="history" /><strong>Was ist neu?</strong></button>
+      <button onClick={onLogout}><HubIcon name="logout" /><strong>Abmelden</strong></button>
+    </div>
+    {history && <ChangelogModal onClose={() => setHistory(false)} />}
+  </div>
+}

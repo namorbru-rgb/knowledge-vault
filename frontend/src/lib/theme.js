@@ -19,6 +19,7 @@ export function applyTheme(theme) {
   const root = document.documentElement
   if (theme === 'dark') root.classList.add('dark')
   else root.classList.remove('dark')
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', theme === 'dark' ? '#0e1513' : '#f5f8f6')
 }
 
 export function setTheme(theme) {

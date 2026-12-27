@@ -5,6 +5,18 @@
 export const changelog = [
   {
     date: '2026-12-27',
+    title: 'Neues Wissen: Bilder, eine Suche, ein Plus',
+    changes: [
+      'Die App startet direkt mit deinem Wissen als Bilderwand',
+      'Die Suche findet auch Wortteile, verwandte Wörter und was im Video gesagt wird',
+      'Vorschaubilder werden dauerhaft gespeichert und verschwinden nicht mehr',
+      'Links, Notizen und Fotos über ein einziges Plus merken',
+      'Themen wie Rezepte oder Gesundheit werden automatisch erkannt',
+      'Links direkt aus Facebook und anderen Apps mit dem iPhone teilen',
+    ],
+  },
+  {
+    date: '2026-12-27',
     title: 'Kalender und klare Transkript-Anzeige',
     changes: [
       'Neuer Kalender mit Terminen, Arztbesuchen und ablaufenden Dokumenten',

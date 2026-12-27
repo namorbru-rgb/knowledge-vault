@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 
-test('family member selects spouse and children and explicitly shares Knowledge',async ({page})=>{
+test('family member records health entries for spouse and children',async ({page})=>{
   const k='00000000-0000-4000-8000-000000000011'
   const r='00000000-0000-4000-8000-000000000012'
   const fk='00000000-0000-4000-8000-000000000013'
@@ -12,7 +12,7 @@ test('family member selects spouse and children and explicitly shares Knowledge'
   const user={id:k,aud:'authenticated',role:'authenticated',email:'family@example.invalid',app_metadata:{provider:'email'},user_metadata:{},created_at:new Date().toISOString()}
   const jwt=`${Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url')}.${Buffer.from(JSON.stringify({sub:k,exp:Math.floor(Date.now()/1000)+3600,role:'authenticated'})).toString('base64url')}.synthetic`
   const writes=[]
-  let rows=[],shares=[]
+  let rows=[]
   await page.route('https://**/*',async route=>{
     const url=new URL(route.request().url())
     if(!url.hostname.endsWith('.supabase.co'))return route.abort()
@@ -39,15 +39,6 @@ test('family member selects spouse and children and explicitly shares Knowledge'
     else if(url.pathname==='/rest/v1/fh_resources')data=rows
     else if(url.pathname==='/rest/v1/fh_doses')data=[]
     else if(url.pathname==='/rest/v1/fh_grants')data=[]
-    else if(url.pathname==='/rest/v1/rpc/fh_knowledge_feed')data=[
-      {record_id:randomUUID(),record_type:'note',record_owner:r,owner_name:'Roman',
-        title:'Gemeinsame Reiseerinnerung',summary:'Eintrag von Roman, den Katarina lesen darf.',
-        link_url:null,created_at:new Date().toISOString(),mine:false},
-    ]
-    else if(url.pathname==='/rest/v1/fh_knowledge_shares') {
-      if(method==='POST'){const body=route.request().postDataJSON();shares.push(body);data=null}
-      else data=shares
-    }
     else if(url.pathname==='/functions/v1/family-admin')data={allowed:false}
     await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)})
   })
@@ -55,7 +46,7 @@ test('family member selects spouse and children and explicitly shares Knowledge'
   await page.getByLabel('E-Mail',{exact:true}).fill(user.email)
   await page.getByLabel('Passwort',{exact:true}).fill('synthetic-password')
   await page.getByRole('button',{name:'Anmelden',exact:true}).click()
-  await page.getByRole('link',{name:/Beschwerde erfassen/}).click()
+  await page.getByRole('navigation',{name:'Hauptnavigation'}).getByRole('link',{name:'Gesundheit'}).click()
   const names=page.getByRole('region',{name:'Für wen?'})
   for(const name of ['Katarina','Roman','Aurelia','Arthur'])
     await expect(names.getByRole('button',{name,exact:true})).toBeVisible()
@@ -81,12 +72,4 @@ test('family member selects spouse and children and explicitly shares Knowledge'
   expect(new Date(writes[0].p_at).getFullYear()).toBe(2026)
   expect(new Date(writes[0].p_details.end_at).getTime())
     .toBeGreaterThan(new Date(writes[0].p_at).getTime())
-  await page.getByRole('navigation',{name:'Hauptnavigation'}).getByRole('link',{name:'Knowledge'}).click()
-  await expect(page.getByText('Gemeinsame Reiseerinnerung')).toBeVisible()
-  await expect(page.getByText('Eintrag von Roman, den Katarina lesen darf.')).toBeVisible()
-  await page.getByText('Meine Knowledge-Einträge mit der Familie teilen').click()
-  await page.getByRole('button',{name:'Wissen teilen'}).click()
-  await expect(page.getByRole('button',{name:'Freigabe beenden'})).toBeVisible()
-  expect(shares).toHaveLength(1)
-  expect(shares[0]).toMatchObject({owner_id:k,recipient_id:r})
 })

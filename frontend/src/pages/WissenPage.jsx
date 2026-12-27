@@ -1,0 +1,141 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import HubIcon from '../components/HubIcon'
+import Highlight from '../components/Highlight'
+import AiPrompt from '../components/AiPrompt'
+import { library, onLibraryChange, pictures, sourceName, titleOf, topicHue } from '../lib/library'
+
+// Merkt sich Suche, Ergebnisse und Position, damit «Zurück» am selben Ort landet.
+let remembered = null
+onLibraryChange(() => { if (remembered) remembered.stale = true })
+const empty = { items: [], topics: [], total: 0, has_more: false, fuzzy: false }
+
+function useColumns() {
+  const count = () => (window.innerWidth >= 1280 ? 5 : window.innerWidth >= 1000 ? 4 : window.innerWidth >= 640 ? 3 : 2)
+  const [columns, setColumns] = useState(count)
+  useEffect(() => { const fit = () => setColumns(count()); window.addEventListener('resize', fit); return () => window.removeEventListener('resize', fit) }, [])
+  return columns
+}
+
+function Tile({ item, image, query }) {
+  const [broken, setBroken] = useState(false)
+  const title = titleOf(item)
+  const picture = image && !broken
+  const meta = [item.type === 'note' ? 'Notiz' : item.type === 'photo' ? 'Foto' : sourceName(item.url), !item.mine && item.owner_name].filter(Boolean).join(' · ')
+  const spoken = item.spoken && <p className="tile-spoken">Im Video gesagt: «<Highlight text={item.spoken.text} query={query} />»</p>
+  return <Link className="tile" to={`/wissen/${item.type}/${item.id}${query ? `?q=${encodeURIComponent(query)}` : ''}`}>
+    {picture ? <>
+      <div className={`tile-picture ${item.type === 'link' ? 'is-wide' : ''}`}>
+        <img src={image} alt="" loading="lazy" onError={() => setBroken(true)} />
+        {item.type === 'video' && <span className="tile-play"><svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2 0.500v11l9-5.500z" /></svg></span>}
+      </div>
+      <div className="tile-body"><h3><Highlight text={title} query={query} /></h3>{!item.mine && <p className="tile-meta mt-1">{item.owner_name}</p>}{spoken}</div>
+    </> : <div className="tile-text" style={{ '--h': topicHue(item.topics) }}>
+      <h3><Highlight text={title} query={query} /></h3>
+      {item.excerpt && item.excerpt.trim() !== title && !spoken && <p><Highlight text={item.excerpt} query={query} /></p>}
+      {spoken}
+      <span className="tile-meta">{meta}</span>
+    </div>}
+  </Link>
+}
+
+export default function WissenPage() {
+  const navigate = useNavigate()
+  const start = useRef(remembered).current
+  const [query, setQuery] = useState(start?.query || '')
+  const [topic, setTopic] = useState(start?.topic || null)
+  const [result, setResult] = useState(start?.result || empty)
+  const [shownQuery, setShownQuery] = useState(start?.query || '')
+  const [images, setImages] = useState({})
+  const [loading, setLoading] = useState(!start)
+  const [error, setError] = useState('')
+  const run = useRef(0), first = useRef(true), more = useRef(null), loadingMore = useRef(false)
+  const columns = useColumns()
+
+  const fetchList = useCallback(async (text, chosen) => {
+    const ticket = ++run.current
+    setLoading(true); setError('')
+    try {
+      const data = await library.list({ query: text, topic: chosen })
+      if (ticket === run.current) { setResult({ ...empty, ...data }); setShownQuery(text) }
+    } catch (e) { if (ticket === run.current) setError(e.message) }
+    finally { if (ticket === run.current) setLoading(false) }
+  }, [])
+
+  useEffect(() => { if (new URLSearchParams(window.location.search).get('open') === 'health') navigate('/health', { replace: true }) }, [navigate])
+  useEffect(() => {
+    if (first.current) {
+      first.current = false
+      if (start) { requestAnimationFrame(() => window.scrollTo(0, start.scroll)); if (start.stale) fetchList(query, topic); return }
+      fetchList(query, topic); return
+    }
+    const wait = setTimeout(() => { window.scrollTo(0, 0); fetchList(query, topic) }, 250)
+    return () => clearTimeout(wait)
+  }, [query, topic]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => onLibraryChange(() => fetchList(query, topic)), [query, topic, fetchList])
+
+  // Bilder zu neuen Einträgen holen; die Adressen sind einen Tag gültig.
+  useEffect(() => {
+    let alive = true
+    const paths = result.items.map(item => item.preview_path).filter(Boolean)
+    if (paths.length) pictures(paths).then(found => alive && setImages(found)).catch(() => {})
+    return () => { alive = false }
+  }, [result.items])
+
+  const state = useRef(null)
+  state.current = { query, topic, result }
+  useEffect(() => {
+    let scroll = window.scrollY
+    const note = () => { if (window.location.pathname.replace(/\/$/, '') === '/knowledge-vault') scroll = window.scrollY }
+    window.addEventListener('scroll', note, { passive: true })
+    return () => { window.removeEventListener('scroll', note); remembered = state.current.result.items.length ? { ...state.current, scroll } : null }
+  }, [])
+
+  const loadMore = useCallback(async () => {
+    if (loadingMore.current) return
+    loadingMore.current = true
+    const ticket = run.current
+    try {
+      const { result: now, query: text, topic: chosen } = state.current
+      const data = await library.list({ query: text, topic: chosen, offset: now.items.length })
+      if (ticket === run.current) setResult(old => {
+        const have = new Set(old.items.map(item => item.id))
+        return { ...old, has_more: data.has_more, items: [...old.items, ...data.items.filter(item => !have.has(item.id))] }
+      })
+    } catch (e) { setError(e.message) } finally { loadingMore.current = false }
+  }, [])
+  useEffect(() => {
+    if (!more.current || !result.has_more || loading) return
+    const watch = new IntersectionObserver(seen => { if (seen[0].isIntersecting) loadMore() }, { rootMargin: '900px' })
+    watch.observe(more.current)
+    return () => watch.disconnect()
+  }, [result.items.length, result.has_more, loading, loadMore])
+
+  const wall = Array.from({ length: columns }, (_, c) => result.items.filter((_, i) => i % columns === c))
+  const searching = !!shownQuery.trim()
+  return <div className="wissen">
+    <h1 className="sr-only">Wissen</h1>
+    <div className="wissen-top">
+      <form role="search" className="wissen-search" onSubmit={event => { event.preventDefault(); document.activeElement?.blur() }}>
+        <HubIcon name="search" />
+        <input type="search" enterKeyHint="search" autoComplete="off" aria-label="Wissen durchsuchen" placeholder="Suchen, z. B. Rücken" value={query} onChange={event => setQuery(event.target.value)} />
+        {query && <button type="button" aria-label="Suche löschen" onClick={() => setQuery('')}><HubIcon name="close" /></button>}
+      </form>
+      {(result.topics.length > 0 || topic) && <div className="wissen-chips" role="group" aria-label="Themen">
+        <button className="chip" aria-pressed={!topic} onClick={() => setTopic(null)}>Alles</button>
+        {[...(topic && !result.topics.some(t => t.name === topic) ? [{ name: topic, count: 0 }] : []), ...result.topics].map(t =>
+          <button key={t.name} className="chip" aria-pressed={topic === t.name} onClick={() => setTopic(topic === t.name ? null : t.name)}>{t.name}<small>{t.count}</small></button>)}
+      </div>}
+    </div>
+    {!searching && !topic && <AiPrompt />}
+    {error && <div role="alert" className="hub-feedback-error mt-3 flex items-center justify-between gap-3"><span>{error}</span><button className="font-semibold min-h-[44px]" onClick={() => fetchList(query, topic)}>Neu laden</button></div>}
+    {searching && !loading && result.total > 0 && <p className="text-sm text-muted mt-2" role="status">{result.fuzzy ? `Nichts Genaues zu «${shownQuery}». Das kommt dem am nächsten:` : `${result.total} Treffer zu «${shownQuery}»`}</p>}
+    {loading && !result.items.length ? <div className="wall" aria-label="Lädt">{Array.from({ length: columns }, (_, c) => <div key={c}>{[220, 160, 240].map((height, i) => <div key={i} className="skeleton" style={{ height: height + (c % 2) * 30 }} />)}</div>)}</div>
+      : result.items.length ? <div className="wall" style={{ opacity: loading ? .55 : 1 }}>{wall.map((column, c) => <div key={c}>{column.map(item => <Tile key={item.id} item={item} image={images[item.preview_path]} query={shownQuery} />)}</div>)}</div>
+      : !error && !loading && <div className="text-center py-16 px-6 text-muted">
+        <p className="text-fg font-semibold text-lg">{searching ? `Nichts zu «${shownQuery}» gefunden` : topic ? 'Hier ist noch nichts' : 'Noch nichts gemerkt'}</p>
+        <p className="mt-2">{searching ? 'Versuch es mit einem anderen oder kürzeren Wort.' : 'Tippe unten auf das Plus und füge einen Link ein.'}</p>
+      </div>}
+    {result.has_more && <div ref={more} className="py-8 text-center"><button className="hub-secondary-button" onClick={loadMore}>Mehr anzeigen</button></div>}
+  </div>
+}
