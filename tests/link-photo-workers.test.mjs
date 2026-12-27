@@ -24,7 +24,7 @@ stub('../backend/src/supabase.js', {
 const inBackend = createRequire(new URL('../backend/package.json', import.meta.url))
 const fakeModule = (name, exports) => { const id = inBackend.resolve(name); require.cache[id] = { id, filename: id, loaded: true, exports } }
 fakeModule('openai', class { chat = { completions: { create: async () => ({ choices: [{ message: { content: '{"summary":"Kurzfassung","tags":["a"]}' } }] }) } } })
-fakeModule('@anthropic-ai/sdk', class { messages = { create: async () => ({ content: [{ text: '{"description":"Bild","objects":["Baum"],"ocr_text":"Hallo"}' }] }) } })
+fakeModule('@anthropic-ai/sdk', class { messages = { create: async () => ({ content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: '{"description":"Bild","objects":["Baum"],"ocr_text":"Hallo"}' }] }) } })
 const { processLink } = require('../backend/src/workers/linkWorker.js')
 const { analyzePhoto } = require('../backend/src/workers/photoWorker.js')
 

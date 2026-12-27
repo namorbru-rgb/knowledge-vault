@@ -31,7 +31,9 @@ async function analyzePhoto(photo) {
     // Analyze with Claude Haiku
     const response = await anthropic.messages.create({
       model: 'claude-haiku-5-5',
-      max_tokens: 500,
+      max_tokens: 2000,
+      // Haiku 5.5 denkt sonst standardmässig mit und stellt der Antwort einen Denkblock voran.
+      thinking: { type: 'disabled' },
       messages: [{
         role: 'user',
         content: [{
@@ -44,7 +46,8 @@ async function analyzePhoto(photo) {
       }]
     });
 
-    const content = response.content[0].text;
+    const content = response.content.find(block => block.type === 'text')?.text;
+    if (!content) throw new Error('Keine Bildbeschreibung erhalten: ' + response.stop_reason);
     const jsonMatch = content.match(/\{.*\}/s);
     let description = '', objects = [], ocrText = '';
     if (jsonMatch) {
