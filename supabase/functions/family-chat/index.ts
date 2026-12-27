@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.117.3'
-import { buildPrompt, MODEL, readAnswer, readFailure, readLimit, readRequest } from './chat.mjs'
+import { audioMessage, buildPrompt, MODEL, readAnswer, readFailure, readLimit, readRequest } from './chat.mjs'
 
 // Gesundheits-Chat des Family Hub, bewusst getrennt vom Firmen-Atlas: keine Firmenwerkzeuge, kein Verlauf auf dem Server,
 // keine Inhalte im Protokoll. Alle Datenbankzugriffe laufen mit der Anmeldung der Person, nie mit dem Dienstschlüssel.
@@ -34,7 +34,20 @@ async function readStatus() {
 }
 
 // Funktionskontrolle mit einem erfundenen Satz, höchstens einmal je Minute. Berührt keine Daten.
-let check: { at: number; result: Promise<Record<string, unknown>> } | null = null
+// Mit ?audio=1 eine künstliche Aufnahme, die einen erfundenen Vorfall berichtigt.
+const SAMPLE = 'https://raw.githubusercontent.com/namorbru-rgb/knowledge-vault/main/tests/fixtures/chat-voice.wav'
+const checks = new Map<string, { at: number; result: Promise<Record<string, unknown>> }>()
+async function voiceTest() {
+  const context = { persons: [{ id: 't', name: 'Test' }], person: 'Test', personId: 't', cases: [{ id: 'c', title: 'Handbruch', person_id: 't' }], entries: [], today: '2026-01-10' }
+  const started = Date.now()
+  const sample = await fetch(SAMPLE, { signal: AbortSignal.timeout(8_000) }).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null)
+  if (!sample) return { ok: false, stage: 'sample' }
+  const data = btoa(Array.from(new Uint8Array(sample), byte => String.fromCharCode(byte)).join(''))
+  const { status, output, stage } = await ask([{ role: 'system', content: buildPrompt(context) }, audioMessage(data)], true)
+    .catch(() => ({ status: 0, output: '', stage: 'provider_0' }))
+  const answer = status === 200 ? readAnswer(output, context) : null
+  return { ok: answer?.create.length === 0 && answer.change[0]?.side === 'links', stage, ms: Date.now() - started, answer }
+}
 async function selfTest() {
   if (!key) return { ok: false, stage: 'key' }
   const context = { persons: [{ id: 't', name: 'Test' }], person: 'Test', personId: 't', cases: [], entries: [], today: '2026-01-10' }
@@ -56,8 +69,9 @@ Deno.serve(async (req: Request) => {
     return reply((await limit.result) ?? { ready: null, resets: null })
   }
   if (req.method === 'GET') {
-    if (!check || Date.now() - check.at > 60_000) check = { at: Date.now(), result: selfTest() }
-    const result = await check.result
+    const kind = new URL(req.url).searchParams.has('audio') ? 'audio' : 'text'
+    if (Date.now() - (checks.get(kind)?.at ?? 0) > 60_000) checks.set(kind, { at: Date.now(), result: kind === 'audio' ? voiceTest() : selfTest() })
+    const result = await checks.get(kind)!.result
     return reply(result, result.ok ? 200 : 503)
   }
   if (req.method !== 'POST') return reply({ error: 'Method not allowed' }, 405)
@@ -97,7 +111,7 @@ Deno.serve(async (req: Request) => {
     const today = input.today || new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich' }).format(new Date())
     const context = { persons, person: person.name, personId: person.id, cases, entries: input.entries, today }
     const messages: Array<Record<string, unknown>> = [{ role: 'system', content: buildPrompt(context) }, ...input.messages]
-    if (input.audio) messages.push({ role: 'user', content: [{ type: 'text', text: 'Aufnahme, meist Schweizerdeutsch oder Deutsch:' }, { type: 'input_audio', input_audio: { data: input.audio, format: 'wav' } }] })
+    if (input.audio) messages.push(audioMessage(input.audio))
 
     stage = 'provider'
     const result = await ask(messages)
