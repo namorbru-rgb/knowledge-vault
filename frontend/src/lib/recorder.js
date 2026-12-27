@@ -31,19 +31,58 @@ async function toWav(blob) {
   } finally { context.close() }
 }
 
+// Das iPhone merkt sich die Freigabe des Mikrofons für Apps auf dem Home-Bildschirm nicht: Rund eine Minute nach dem
+// Schliessen des Mikrofons fragt es wieder. Darum bleibt es nach der ersten Aufnahme stumm offen (stumm heisst: es
+// kommt kein Ton an) und wird nach einer Viertelstunde ohne Aufnahme geschlossen.
+const KEEP = 15 * 60_000, GRACE = 45_000
+let mic = null, idle = 0, recordings = 0
+const usable = () => !!mic && mic.getAudioTracks().some(track => track.readyState === 'live' && !track.muted)
+const listen = on => mic?.getAudioTracks().forEach(track => { track.enabled = on })
+export function closeMic() {
+  clearTimeout(idle)
+  mic?.getTracks().forEach(track => track.stop())
+  mic = null
+}
+const rest = () => { listen(false); clearTimeout(idle); idle = setTimeout(closeMic, KEEP) }
+async function openMic() {
+  clearTimeout(idle)
+  if (!usable()) { closeMic(); mic = await navigator.mediaDevices.getUserMedia({ audio: true }) }
+  return mic
+}
+// Bei offenem Mikrofon spielt das iPhone Ton nur leise ab. Fürs Vorlesen wird es kurz geschlossen und danach, solange
+// die Freigabe noch gilt, wieder geöffnet. Liefert die Funktion zum Wiederöffnen.
+export function pauseMic() {
+  if (!mic || recordings) return () => {}
+  closeMic()
+  const paused = Date.now()
+  return () => {
+    if (mic || recordings || document.hidden || Date.now() - paused > GRACE) return
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
+      if (mic || recordings) return stream.getTracks().forEach(track => track.stop())
+      mic = stream; rest()
+    }).catch(() => {})
+  }
+}
+
 // Liefert { stop, cancel }; stop() gibt die Aufnahme als base64 zurück oder null, wenn sie zu kurz war.
 export async function startRecording({ onLimit } = {}) {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-  const recorder = new MediaRecorder(stream), chunks = [], started = Date.now()
+  recordings++
+  let recorder
+  try {
+    recorder = new MediaRecorder(await openMic())
+  } catch (error) { recordings--; if (mic) rest(); throw error }
+  const chunks = [], started = Date.now()
   recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data) }
   const ended = new Promise(resolve => { recorder.onstop = resolve })
   const timer = setTimeout(() => onLimit?.(), MAX_SECONDS * 1000)
+  let done = false
   const finish = async () => {
     clearTimeout(timer)
     if (recorder.state !== 'inactive') recorder.stop()
     await ended
-    stream.getTracks().forEach(track => track.stop())
+    if (!done) { done = true; if (!--recordings) rest() }
   }
+  listen(true)
   recorder.start()
   return {
     cancel: finish,

@@ -4,9 +4,11 @@ import { backend, login, members } from '../helpers/browser.mjs'
 async function open(page, allowed = true) {
   const messages = [], asked = []
   await page.addInitScript(() => {
+    window.asked = 0; window.streams = []
     navigator.mediaDevices.getUserMedia = async () => {
+      window.asked++
       const context = new AudioContext(), tone = context.createOscillator(), out = context.createMediaStreamDestination()
-      tone.connect(out); tone.start(); return out.stream
+      tone.connect(out); tone.start(); window.streams.push(out.stream); return out.stream
     }
     window.spoken = []
     speechSynthesis.speak = utterance => { if (utterance.volume) window.spoken.push(utterance.text) }
@@ -62,4 +64,21 @@ test('ohne Freigabe ist Puk nicht da', async ({ page }) => {
   await page.goto('/knowledge-vault/voice')
   await expect(page.getByText('Puk ist für dein Konto nicht eingerichtet.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Sprechen' })).toHaveCount(0)
+})
+test('das Mikrofon bleibt freigegeben und ist zwischen den Aufnahmen stumm', async ({ page }) => {
+  const { asked } = await open(page)
+  await page.getByRole('link', { name: /Puk/ }).click()
+  await page.getByRole('button', { name: 'Stimme an' }).click()
+  for (let i = 1; i <= 2; i++) {
+    await page.getByRole('button', { name: 'Sprechen' }).click()
+    await page.waitForTimeout(800)
+    expect(await page.evaluate(() => window.streams[0].getTracks()[0].enabled)).toBe(true)
+    await page.getByRole('button', { name: 'Fertig' }).click()
+    await expect(page.getByRole('button', { name: 'Vorlesen' })).toHaveCount(i)
+    expect(asked[i - 1].audio.length).toBeGreaterThan(1000)
+    expect(await page.evaluate(() => { const [track] = window.streams[0].getTracks(); return [window.asked, track.readyState, track.enabled] })).toEqual([1, 'live', false])
+  }
+  // Fürs Vorlesen schliesst es sich, damit die Stimme laut genug ist.
+  await page.getByRole('button', { name: 'Vorlesen' }).first().click()
+  expect(await page.evaluate(() => window.streams[0].getTracks()[0].readyState)).toBe('ended')
 })

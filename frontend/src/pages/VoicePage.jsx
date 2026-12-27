@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import HubIcon from '../components/HubIcon'
 import { puk } from '../lib/puk'
-import { canRecord, startRecording } from '../lib/recorder'
+import { canRecord, pauseMic, startRecording } from '../lib/recorder'
 import { canSpeak, speak, stopSpeaking, unlockVoice } from '../lib/voice'
 
 const QUIET = 'fh_puk_quiet'
@@ -17,7 +17,11 @@ export default function VoicePage() {
   const recording = useRef(null), alive = useRef(true), field = useRef(null), end = useRef(null)
   const expected = useRef(new Set()), silent = useRef(quiet), unsent = useRef(null)
 
-  const say = useCallback(message => { setSpeaking(message.id); speak(message.answer, () => setSpeaking(now => (now === message.id ? null : now))) }, [])
+  const say = useCallback(message => { 
+    setSpeaking(message.id)
+    const reopen = pauseMic()
+    speak(message.answer, () => { setSpeaking(now => (now === message.id ? null : now)); reopen() })
+  }, [])
   const load = useCallback(async () => {
     try {
       const next = await puk.state()
