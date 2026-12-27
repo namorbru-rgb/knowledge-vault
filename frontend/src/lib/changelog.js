@@ -5,6 +5,16 @@
 export const changelog = [
   {
     date: '2026-12-27',
+    title: 'Kalender wie auf dem iPhone',
+    changes: [
+      'Tag antippen und die Termine stehen direkt unter dem Monat, ohne Scrollen',
+      'Farbige Striche zeigen, wer oder was an einem Tag ansteht',
+      'Das Plus öffnet einen neuen Termin: sprechen, tippen oder ausfüllen, mit Ort und Ende',
+      'Eigenen Termin antippen, um ihn zu ändern oder zu löschen',
+    ],
+  },
+  {
+    date: '2026-12-27',
     title: 'Neu: Verträge & Fristen',
     changes: [
       'Versicherungen, Abos, laufende Kosten und Steuern an einem Ort, unter «Mehr»',

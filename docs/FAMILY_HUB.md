@@ -120,6 +120,8 @@ before the frontend that uses it.
 
 ## Kalender: one sentence and KAMA-net
 
+- The month sits on top and the chosen day directly below it, visible without scrolling on a
+  phone. On this page both plus buttons open the same sheet (`EventSheet.jsx`).
 - "Neuer Termin" takes a spoken or typed sentence. `family-chat` with `mode: 'calendar'`
   (`calendar.mjs`) only proposes events; the app saves them with the person's own rights.
   Without the AI service `frontend/src/lib/eventSentence.js` reads simple sentences on the

@@ -9,7 +9,7 @@ export function calendarEntries(resources) {
     if (calendarKinds.includes(row.kind)) {
       const at = new Date(row.occurred_at)
       const allDay = row.details?.all_day === true
-      entries.push({ id: row.id, day: dayKey(at), time: allDay ? '' : `${pad(at.getHours())}:${pad(at.getMinutes())}`, until: allDay ? '' : row.details?.end_time || '', title: row.title, type: row.kind, row })
+      entries.push({ id: row.id, day: dayKey(at), time: allDay ? '' : `${pad(at.getHours())}:${pad(at.getMinutes())}`, until: allDay ? '' : row.details?.end_time || '', place: row.details?.place || row.details?.notes || '', title: row.title, type: row.kind, row })
     } else if (row.kind === 'document' && row.expires_on) {
       entries.push({ id: `${row.id}:expiry`, day: row.expires_on, time: '', title: `${row.title} läuft ab`, type: 'expiry', row })
     } else if (row.kind === 'contract' && row.expires_on) {
@@ -26,6 +26,21 @@ export function monthDays(year, month) {
     const d = new Date(year, month, 1 - offset + i)
     return { key: dayKey(d), number: d.getDate(), inMonth: d.getMonth() === month }
   })
+}
+
+// Nur die Wochen, die zum Monat gehören. So bleibt darunter Platz für den gewählten Tag.
+export const monthWeeks = (year, month) => {
+  const days = monthDays(year, month)
+  return [0, 1, 2, 3, 4, 5].map(i => days.slice(i * 7, i * 7 + 7)).filter(week => week.some(d => d.inMonth))
+}
+
+// Farbe je Person, dazu feste Farben für KAMA-net und Ablaufdaten.
+const personColors = ['#2f8f78', '#e2555f', '#e3a23b', '#8b6fd0', '#d0689f', '#7a8f3c']
+export function entryColor(entry, persons) {
+  if (entry.type === 'company') return '#55a3da'
+  if (entry.type === 'expiry') return '#b7791f'
+  const index = persons.findIndex(p => p.id === entry.row?.person_id)
+  return index < 0 ? '#8a9a95' : personColors[index % personColors.length]
 }
 
 // Ganztägige Termine liegen auf 08:00, damit die Erinnerung nicht um Mitternacht kommt.
