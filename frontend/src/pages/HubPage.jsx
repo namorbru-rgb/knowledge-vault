@@ -14,6 +14,7 @@ const areas=[
   {id:'health',label:'Gesundheit',description:'Beschwerden, Einnahmen, Verlauf',to:'/health'},
   {id:'knowledge',label:'Knowledge',description:'Eure Notizen, Videos und Erinnerungen',to:'/knowledge'},
   {id:'documents',label:'Dokumente',description:'Sicher aufbewahren und wiederfinden',to:'/documents'},
+  {id:'calendar',label:'Kalender',description:'Termine und Ablaufdaten',to:'/calendar'},
   {id:'family',label:'Familie',description:'Profile und Zugriffsrechte verwalten',to:'/family'},
 ]
 export default function HubPage(){

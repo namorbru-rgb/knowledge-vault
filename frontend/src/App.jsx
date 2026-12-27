@@ -16,6 +16,7 @@ import LoginPage from './pages/LoginPage'
 import HubPage from './pages/HubPage'
 import HealthPage from './pages/HealthPage'
 import DocumentsPage from './pages/DocumentsPage'
+import CalendarPage from './pages/CalendarPage'
 import FamilyPage from './pages/FamilyPage'
 import PasswordSettings from './components/PasswordSettings'
 import OwnPasswordRenewal from './components/OwnPasswordRenewal'
@@ -87,6 +88,7 @@ export default function App() {
         <Route path="knowledge" element={<DashboardPage />} />
         <Route path="health" element={<HealthPage />} />
         <Route path="documents" element={<DocumentsPage />} />
+        <Route path="calendar" element={<CalendarPage />} />
         <Route path="family" element={<FamilyPage />} />
         <Route path="videos" element={<VideosPage />} />
         <Route path="videos/:id" element={<VideoDetailPage />} />

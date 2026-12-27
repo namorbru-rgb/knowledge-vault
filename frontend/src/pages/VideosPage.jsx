@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
+import { transcriptLabel } from '../lib/transcriptStatus'
 import { family } from '../lib/family'
 import { supabase } from '../lib/supabase'
 import { getActivePersonId } from '../lib/person'
@@ -327,8 +328,7 @@ export default function VideosPage() {
                     onClick={()=>setEmbedOpen(previous=>{
                       const next=new Set(previous);if(next.has(video.video_id))next.delete(video.video_id);else next.add(video.video_id);return next
                     })}>{opened?'Vorschau schliessen':'Facebook-Vorschau versuchen'}</button>}
-                  {own && <span className="text-xs text-muted">{video.transcript_status==='done'?'Transkribiert':
-                    video.transcript_status==='processing'?'In Verarbeitung':'Gespeichert'}</span>}
+                  {own && <span className="text-xs text-muted">{transcriptLabel(video.transcript_status)}</span>}
                   {own && <button type="button" disabled={busy}
                     className="text-xs text-red-600" onClick={()=>removeVideo(video.video_id)}>Löschen</button>}
                 </div>
