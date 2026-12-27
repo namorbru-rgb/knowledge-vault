@@ -40,6 +40,17 @@ export const family = {
       return id
     }
   },
+  // Mit dem Profil verbundene Unterlagen. null, solange nichts verbunden oder die Migration nicht eingespielt ist.
+  careRecords: async personId => {
+    const { data, error } = await sb.rpc('fh_care_records', { p_person: personId })
+    if (error && error.code !== 'PGRST202') throw new Error(error.message)
+    return data || null
+  },
+  openCareFile: async file => {
+    const { data, error } = await sb.storage.from('kama-wissen').createSignedUrl(file.path, 60)
+    if (error) throw new Error('Die Datei lässt sich gerade nicht öffnen.')
+    return data.signedUrl
+  },
   healthChat: body => askAi(body),
   // Macht aus einem Satz oder einer Aufnahme Termine. Gespeichert wird erst danach in der App.
   calendarChat: async body => {

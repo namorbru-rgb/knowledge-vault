@@ -55,7 +55,7 @@ export default function EntryCard({ row, health, showCase = true }) {
           <button className="hub-button" disabled={busy}>Änderung speichern</button>
         </form>
       </>}
-      <ResourceSharing row={row} userId={userId} members={members} grants={grants} reload={reload} onError={onError} />
+      {!row.external && <ResourceSharing row={row} userId={userId} members={members} grants={grants} reload={reload} onError={onError} />}
       {canDelete(row) && <button type="button" className="min-h-[44px] text-sm text-red-600" disabled={busy}
         onClick={() => { if (window.confirm(`«${row.title}» wirklich löschen?`)) run(() => family.remove(row)) }}>Löschen</button>}
     </div>}

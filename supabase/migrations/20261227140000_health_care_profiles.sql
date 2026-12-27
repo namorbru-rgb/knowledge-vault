@@ -157,3 +157,112 @@ $$;
 
 comment on table public.fh_profile_care is
   'Delegated care. self/child: may record, does not expose existing records. care: may read and edit all records of the profile.';
+
+-- Live connection to records kept elsewhere in this database (med_*,
+-- luzia_*, clone_wiki_pages, Storage). The app never gets rights on those
+-- tables: fh_care_records checks the care relation and returns only rows of
+-- the linked patient. Links are set by the operator, not by the app.
+create table if not exists public.fh_care_sources (
+  person_id uuid primary key references public.kv_persons(id) on delete cascade,
+  patient_id uuid not null,
+  patient_name text, -- as written in luzia_imaging, which has no patient id
+  storage_prefix text check (storage_prefix ~ '^private/[a-z0-9-]+/$'),
+  wiki_slug text,
+  -- Older rows were reviewed and taken over by hand; newer ones appear by themselves.
+  reviewed_at timestamptz not null default now()
+);
+alter table public.fh_care_sources enable row level security;
+revoke all on public.fh_care_sources from public,anon,authenticated;
+
+create or replace function fh_private.care_file(p_name text)
+returns boolean language sql stable security definer set search_path = ''
+as $$
+  select exists (
+    select 1 from public.fh_care_sources s
+    where starts_with(p_name, s.storage_prefix) and fh_private.cares_for(s.person_id)
+  );
+$$;
+revoke all on function fh_private.care_file(text) from public,anon;
+grant execute on function fh_private.care_file(text) to authenticated;
+
+drop policy if exists fh_care_files_read on storage.objects;
+create policy fh_care_files_read on storage.objects for select to authenticated
+  using (bucket_id = 'kama-wissen' and fh_private.care_file(name));
+
+create or replace function public.fh_care_records(p_person uuid)
+returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  s public.fh_care_sources;
+  v_entries jsonb; v_labs jsonb; v_medications jsonb; v_files jsonb; v_summary jsonb;
+begin
+  if not fh_private.cares_for(p_person) then
+    raise exception 'Für dieses Profil ist keine Freigabe vorhanden.' using errcode='42501';
+  end if;
+  select * into s from public.fh_care_sources where person_id = p_person;
+  if not found then return null; end if;
+
+  select jsonb_agg(to_jsonb(e) order by e.occurred_at desc) into v_entries from (
+    select 'med_events:' || m.id as id,
+      case m.event_type when 'symptom' then 'symptom' when 'medication' then 'prescription'
+        when 'image' then 'examination' when 'lab' then 'examination' when 'procedure' then 'examination' else 'note' end as kind,
+      m.title, m.description as notes, null::text as body_region, m.event_time as occurred_at,
+      coalesce(m.is_uncertain, false) as uncertain, m.created_at
+    from public.med_events m where m.patient_id = s.patient_id and m.created_at > s.reviewed_at
+    union all
+    select 'luzia_imaging:' || i.id, 'examination',
+      coalesce(nullif(i.study_description, ''), i.modality), concat_ws(E'\n\n', nullif(i.impression, ''), nullif(i.findings, '')),
+      i.body_region, i.study_date::timestamp at time zone 'Europe/Zurich', false, i.created_at
+    from public.luzia_imaging i
+    where i.created_at > s.reviewed_at
+      and i.patient_name = s.patient_name
+    union all
+    select 'med_symptoms:' || y.id, 'symptom', y.symptom_name, concat_ws(E'\n', nullif(y.duration_text, ''), nullif(y.notes, '')),
+      y.localisation, coalesce(y.onset_at, y.created_at), false, y.created_at
+    from public.med_symptoms y where y.patient_id = s.patient_id and y.created_at > s.reviewed_at
+    union all
+    select 'med_state_snapshots:' || z.id, 'note', 'Zustand', coalesce(nullif(z.summary_text, ''), z.general_condition),
+      null, z.snapshot_date::timestamp at time zone 'Europe/Zurich', false, z.created_at
+    from public.med_state_snapshots z where z.patient_id = s.patient_id and z.created_at > s.reviewed_at
+  ) e
+  where not exists (
+    select 1 from public.fh_resources r where r.person_id = p_person and r.details->>'source' = e.id
+  );
+
+  select jsonb_agg(to_jsonb(l) order by l.at desc, l.name) into v_labs from (
+    select v.parameter_name as name, coalesce(v.value_num::text, v.value_text) as value, v.unit, v.status,
+      coalesce(v.ref_text, case when v.ref_low is not null and v.ref_high is not null then v.ref_low || '–' || v.ref_high end) as reference,
+      v.sample_time as at, true as checked
+    from public.med_lab_values v where v.patient_id = s.patient_id
+    union all
+    select x.data->>'parameter', x.data->>'value_text', x.data->>'unit', null, x.data->>'reference',
+      x.event_date::timestamp at time zone 'Europe/Zurich', false
+    from public.luzia_archive_extractions x
+    join public.luzia_project_archives a on a.id = x.archive_id and a.patient_id = s.patient_id
+    where x.category = 'photo_lab_value' and x.event_date ~ '^\d{4}-\d{2}-\d{2}$'
+      and coalesce(x.data->>'parameter', '') <> '' and coalesce(x.data->>'value_text', '') <> ''
+  ) l;
+
+  select jsonb_agg(to_jsonb(d) order by d.active desc, d.name) into v_medications from (
+    select c.drug_name as name, concat_ws(' ', c.dosage, c.unit) as dosage, c.frequency, c.indication,
+      coalesce(c.is_active, false) and c.ended_at is null as active, c.started_at, c.ended_at, c.created_at as recorded_at
+    from public.med_medication_courses c where c.patient_id = s.patient_id
+  ) d;
+
+  select jsonb_agg(to_jsonb(f) order by f.added_at desc, f.name) into v_files from (
+    select o.name as path, regexp_replace(o.name, '^.*/', '') as name, o.created_at as added_at
+    from storage.objects o
+    where o.bucket_id = 'kama-wissen' and starts_with(o.name, s.storage_prefix)
+      and lower(o.name) ~ '\.(jpe?g|png|webp|pdf|md|txt|csv)$'
+  ) f;
+
+  -- Only the leading section; the rest holds working notes.
+  select jsonb_build_object('text', btrim(regexp_replace(split_part(E'\n' || w.content_md, E'\n## ', 2), '^[^\n]*\n', ''), E' \r\n'), 'updated_at', w.updated_at)
+  into v_summary from public.clone_wiki_pages w where w.slug = s.wiki_slug limit 1;
+
+  return jsonb_build_object('entries', coalesce(v_entries, '[]'), 'labs', coalesce(v_labs, '[]'),
+    'medications', coalesce(v_medications, '[]'), 'files', coalesce(v_files, '[]'), 'summary', v_summary);
+end;
+$$;
+revoke all on function public.fh_care_records(uuid) from public,anon;
+grant execute on function public.fh_care_records(uuid) to authenticated;

@@ -4,8 +4,10 @@ import { family, symptomCatalog, localDay } from '../lib/family'
 import { parseHealthSentence } from '../lib/healthSentence'
 import { healthOverview, isOpenCase } from '../lib/healthOverview'
 import { deadlineText, remindedContracts } from '../lib/contracts'
+import { careRows } from '../lib/careRecords'
 import HealthChat from '../components/health/HealthChat'
 import PersonOverview from '../components/health/PersonOverview'
+import CareRecords from '../components/health/CareRecords'
 import DetailedEntry, { detailedModes } from '../components/health/DetailedEntry'
 import PushSettings from '../components/PushSettings'
 
@@ -18,6 +20,7 @@ export default function HealthPage() {
   const [detailed, setDetailed] = useState(detailedModes.includes(action) && action !== 'symptom')
   const [data, setData] = useState({ rows: [], persons: [], members: [], grants: [], doses: [], refs: [], userId: '' })
   const [personId, setPersonId] = useState('')
+  const [records, setRecords] = useState({ personId: '', data: null })
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -44,16 +47,31 @@ export default function HealthPage() {
 
   const { rows, persons, members, grants, doses, refs, userId } = data
   const person = persons.find(p => p.id === personId)
+  const careId = person?.fh_kind === 'care' ? person.id : null
+  // Beim Öffnen und bei jeder Rückkehr zur App frisch aus Supabase lesen.
+  useEffect(() => {
+    if (!careId) return undefined
+    let mounted = true
+    const read = () => {
+      if (document.visibilityState !== 'visible') return
+      family.careRecords(careId).then(found => { if (mounted) setRecords({ personId: careId, data: found }) })
+        .catch(() => { if (mounted) setError('Die verbundenen Unterlagen lassen sich gerade nicht laden.') })
+    }
+    read()
+    document.addEventListener('visibilitychange', read)
+    return () => { mounted = false; document.removeEventListener('visibilitychange', read) }
+  }, [careId])
+  const linked = records.personId === personId ? records.data : null
   const isSelf = person?.profile_owner_id === userId && person?.fh_kind === 'self'
-  const visible = useMemo(() => rows.filter(r => r.person_id === personId), [rows, personId])
+  const visible = useMemo(() => [...rows.filter(r => r.person_id === personId), ...careRows(linked, personId)], [rows, personId, linked])
   const view = useMemo(() => healthOverview(visible, refs), [visible, refs])
   const cases = visible.filter(isOpenCase)
   const today = localDay()
   const isCare = row => persons.find(p => p.id === row.person_id)?.fh_kind === 'care'
-  const canEdit = row => row.owner_id === userId || isCare(row) ||
-    grants.some(g => g.resource_id === row.id && g.recipient_id === userId && g.permission === 'edit')
-  const canDelete = row => row.owner_id === userId ||
-    (isCare(row) && row.kind !== 'document' && row.details?.entered_by === userId)
+  const canEdit = row => !row.external && (row.owner_id === userId || isCare(row) ||
+    grants.some(g => g.resource_id === row.id && g.recipient_id === userId && g.permission === 'edit'))
+  const canDelete = row => !row.external && (row.owner_id === userId ||
+    (isCare(row) && row.kind !== 'document' && row.details?.entered_by === userId))
   const intakeEvents = visible.filter(r => r.kind === 'medication' && canEdit(r)).flatMap(row => (row.details?.slots || []).map(slot => ({
     row, slot, taken: doses.some(d => d.resource_id === row.id && d.day === today && d.slot === slot),
   })))
@@ -71,15 +89,16 @@ export default function HealthPage() {
   function choosePerson(id) { setPersonId(id); setSuccess(''); setError('') }
   const toggleDose = ({ row, slot, taken }) => run(() => (taken ? family.untake(row.id, today, slot) : family.take(row.id, today, slot)))
 
-  async function openDocument(row) {
+  async function openFile(address) {
     // Sofort öffnen, sonst blockiert der Browser das neue Fenster.
     const tab = window.open('about:blank', '_blank')
     if (tab) tab.opener = null
     try {
-      const url = await family.openDocument(row)
+      const url = await address()
       if (tab) tab.location.replace(url); else throw new Error('Bitte Pop-ups für Dokumente erlauben.')
     } catch (err) { tab?.close(); setError(err.message) }
   }
+  const openDocument = row => openFile(() => family.openDocument(row))
   const createCase = row => family.createForPerson({
     person_id: row.person_id, kind: 'case', title: row.title, occurred_at: row.occurred_at,
     details: { notes: '', status: 'active', body_region: row.details?.body_region || null, side: row.details?.side || null },
@@ -105,6 +124,7 @@ export default function HealthPage() {
       {error && <p role="alert" className="hub-feedback-error">{error}</p>}
       {person.profile_owner_id !== userId && person.fh_kind !== 'care' && <p className="text-sm text-muted">Du siehst nur, was du selbst für {person.name} eingetragen hast oder was mit dir geteilt wurde.</p>}
       <PersonOverview key={person.id} person={person} isSelf={isSelf} rows={visible} view={view} intakeEvents={intakeEvents} health={health} />
+      {linked && <CareRecords key={`records-${person.id}`} records={linked} onOpen={file => openFile(() => family.openCareFile(file))} />}
       <details className="hub-more" open={detailed} onToggle={e => setDetailed(e.currentTarget.open)}>
         <summary>Genauer erfassen: Einnahmen, Arztbesuch, Ernährung</summary>
         {detailed && <div className="mt-4 space-y-4">
