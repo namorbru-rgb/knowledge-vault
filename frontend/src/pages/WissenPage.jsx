@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import HubIcon from '../components/HubIcon'
 import Highlight from '../components/Highlight'
 import AiPrompt from '../components/AiPrompt'
-import { library, onLibraryChange, pictureKey, pictures, sourceName, titleOf, topicHue } from '../lib/library'
+import { library, accountEpoch, onLibraryChange, pictureKey, pictures, sourceName, titleOf, topicHue } from '../lib/library'
 
 // Merkt sich Suche, Ergebnisse und Position, damit «Zurück» am selben Ort landet.
 let remembered = null
@@ -41,7 +41,8 @@ function Tile({ item, image, query }) {
 
 export default function WissenPage() {
   const navigate = useNavigate()
-  const start = useRef(remembered).current
+  const start = useRef(remembered?.epoch === accountEpoch ? remembered : null).current
+  const epoch = useRef(accountEpoch).current
   const [query, setQuery] = useState(start?.query || '')
   const [topic, setTopic] = useState(start?.topic || null)
   const [result, setResult] = useState(start?.result || empty)
@@ -88,7 +89,7 @@ export default function WissenPage() {
     let scroll = window.scrollY
     const note = () => { if (window.location.pathname.replace(/\/$/, '') === '/knowledge-vault') scroll = window.scrollY }
     window.addEventListener('scroll', note, { passive: true })
-    return () => { window.removeEventListener('scroll', note); remembered = state.current.result.items.length ? { ...state.current, scroll } : null }
+    return () => { window.removeEventListener('scroll', note); remembered = state.current.result.items.length ? { ...state.current, scroll, epoch } : null }
   }, [])
 
   const loadMore = useCallback(async () => {

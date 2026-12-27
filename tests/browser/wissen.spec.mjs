@@ -45,6 +45,7 @@ function world() {
     if (path === '/rest/v1/rpc/kv_find_url') { const found = state.items.find(i => i.url === body.p_url); return found ? { type: found.type, id: found.id } : null }
     if (path === '/functions/v1/knowledge-inbox') { state.items[0].title = 'Neues Suppenrezept'; return { results: [] } }
     if (path === '/functions/v1/family-admin') return { allowed: false }
+    if (path === '/rest/v1/kv_links' && method === 'GET') return state.links || []
     if (/^\/rest\/v1\/kv_(videos|links|notes|capture_keys)$/.test(path) && method !== 'GET') {
       state.writes.push({ path, method, body })
       if (method !== 'POST' || path.endsWith('keys')) return null
@@ -117,6 +118,7 @@ test('one plus saves links and notes and recognises duplicates', async ({ page }
 test('an entry can be annotated, sorted and removed', async ({ page }) => {
   const state = world()
   await backend(page, state.answer)
+  state.links = [{ id: id(70), url: 'https://m.facebook.com/share/r/synthetic0?x=1' }, { id: id(71), url: 'https://www.facebook.com/share/r/synthetic01/' }]
   await login(page)
   await page.locator('.tile', { hasText: 'Kartoffelbrot' }).click()
   await expect(page.getByRole('link', { name: 'Video bei Facebook ansehen' })).toHaveAttribute('href', /facebook\.com/)
@@ -129,7 +131,8 @@ test('an entry can be annotated, sorted and removed', async ({ page }) => {
   page.on('dialog', dialog => dialog.accept())
   await page.getByRole('button', { name: 'Löschen' }).click()
   await expect(page.getByLabel('Wissen durchsuchen')).toBeVisible()
-  expect(state.writes.at(-1).method).toBe('DELETE')
+  // The original link behind a copied video goes too, otherwise it would reappear.
+  expect(state.writes.filter(w => w.method === 'DELETE').map(w => w.path)).toEqual(['/rest/v1/kv_links', '/rest/v1/kv_videos'])
 })
 
 test('sharing, iPhone setup, dark view and logout live under Mehr', async ({ page }) => {
@@ -235,4 +238,29 @@ test('the app also works before the library migration is installed', async ({ pa
   await page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Mehr' }).click()
   await expect(page.getByRole('link', { name: /KI-Assistenten/ })).toBeVisible()
   await expect(page.getByRole('link', { name: /Aus Facebook merken/ })).toHaveCount(0)
+})
+
+test('switching the account in another tab shows nothing of the previous person', async ({ page, context }) => {
+  const state = world()
+  await backend(page, state.answer)
+  await login(page)
+  await expect(page.locator('.tile')).toHaveCount(8)
+  const second = await context.newPage()
+  await backend(second, state.answer)
+  await second.goto('/knowledge-vault/mehr')
+  await second.getByRole('button', { name: 'Abmelden' }).click()
+  await expect(page.getByRole('button', { name: 'Anmelden', exact: true })).toBeVisible()
+  state.items = []
+  // Hold the new list back: until it arrives, nothing remembered may show.
+  let release
+  const held = new Promise(resolve => { release = resolve })
+  await page.route('**/rest/v1/rpc/kv_library', async route => { await held; await route.fallback() })
+  await page.getByLabel('E-Mail', { exact: true }).fill('zweite@example.invalid')
+  await page.getByLabel('Passwort', { exact: true }).fill('synthetic-password')
+  await page.getByRole('button', { name: 'Anmelden', exact: true }).click()
+  await expect(page.getByLabel('Wissen durchsuchen')).toBeVisible()
+  expect(await page.locator('.tile').count()).toBe(0)
+  release()
+  await expect(page.getByText('Noch nichts gemerkt')).toBeVisible()
+  await expect(page.locator('.tile')).toHaveCount(0)
 })

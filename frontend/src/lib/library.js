@@ -2,6 +2,7 @@
 import { supabase as sb } from './supabase'
 import { api } from './api'
 import { before } from './libraryBefore'
+import { urlKey } from './urlKey'
 
 export const TOPICS = ['Rezepte', 'Gesundheit', 'Basteln', 'Garten & Natur', 'Bewegung', 'Haut & Haare', 'Kinder', 'Haushalt', 'Seele & Schlaf', 'Geld & Recht']
 const HUES = { Rezepte: 28, Gesundheit: 158, Basteln: 268, 'Garten & Natur': 98, Bewegung: 205, 'Haut & Haare': 340, Kinder: 48, Haushalt: 190, 'Seele & Schlaf': 235, 'Geld & Recht': 218 }
@@ -46,8 +47,7 @@ const KEY = 'kv.previewUrls'
 const DAY = 86400
 let known
 function urls() {
-  if (known) return known
-  try { known = JSON.parse(localStorage.getItem(KEY)) || {} } catch { known = {} }
+  if (!known) try { known = JSON.parse(localStorage.getItem(KEY)) || {} } catch { known = {} }
   const now = Date.now()
   for (const [path, entry] of Object.entries(known)) if (!(entry?.until > now)) delete known[path]
   return known
@@ -137,7 +137,18 @@ export async function change(item, patch) {
   const { error } = await sb.from(table).update(patch).eq('id', item.id).eq('user_id', user?.id)
   if (error) throw new Error('Speichern hat nicht geklappt. Bitte nochmals versuchen.')
 }
+/** Löscht den Eintrag und weitere eigene Einträge zum selben Link, die die Bilderwand zusammenfasst. */
 export async function forget(item) {
+  if (item.url) {
+    const { data: { user } } = await sb.auth.getUser()
+    const key = urlKey(item.url), pattern = `%${key.replace(/[\\%_]/g, '\\$&')}%`
+    const same = await Promise.all([['kv_videos', api.deleteVideo], ['kv_links', api.deleteLink]].map(async ([table, remove]) => {
+      const { data, error } = await sb.from(table).select('id,url').eq('user_id', user?.id).ilike('url', pattern)
+      if (error) throw new Error(error.message)
+      return data.filter(row => row.id !== item.id && urlKey(row.url) === key).map(row => () => remove(row.id))
+    }))
+    for (const remove of same.flat()) await remove()
+  }
   await { video: api.deleteVideo, link: api.deleteLink, photo: api.deletePhoto, note: api.deleteNote }[item.type](item.id)
   if (item.preview_path) await sb.storage.from('kv-previews').remove([item.preview_path])
 }
@@ -158,3 +169,7 @@ export async function createCaptureKey() {
 const listeners = new Set()
 export const onLibraryChange = fn => { listeners.add(fn); return () => listeners.delete(fn) }
 export const libraryChanged = () => { before.reset(); listeners.forEach(fn => fn()) }
+
+/** Beim Wechsel des Kontos darf nichts vom vorherigen sichtbar bleiben. */
+export let accountEpoch = 0
+export function accountChanged() { accountEpoch += 1; forgetPictures(); waiting.clear(); before.reset() }

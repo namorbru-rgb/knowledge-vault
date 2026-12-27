@@ -1,9 +1,9 @@
 import { Routes, Route, Navigate, useParams } from 'react-router-dom'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from './lib/supabase'
 import { setAuthToken } from './lib/api'
 import { disablePush } from './lib/push'
-import { forgetPictures } from './lib/library'
+import { accountChanged, forgetPictures } from './lib/library'
 import WissenPage from './pages/WissenPage'
 import WissenItemPage from './pages/WissenItemPage'
 import MorePage from './pages/MorePage'
@@ -30,6 +30,7 @@ export default function App() {
   const [authError, setAuthError] = useState('')
   const [recovery,setRecovery]=useState(false)
   const [renewal,setRenewal]=useState('idle')
+  const account=useRef(null)
 
   useEffect(() => {
     let cancelled = false
@@ -50,6 +51,10 @@ export default function App() {
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, s) => {
       if(event==='PASSWORD_RECOVERY')setRecovery(true)
+      // Auch ein Wechsel in einem anderen Tab kommt hier an.
+      const next=s?.user?.id||null
+      if(account.current&&account.current!==next)accountChanged()
+      account.current=next
       setSession(s)
       if (s) setAuthToken(s.access_token)
       else setAuthToken(null)
