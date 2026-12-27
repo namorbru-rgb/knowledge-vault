@@ -63,7 +63,7 @@ export default function WissenPage() {
     finally { if (ticket === run.current) setLoading(false) }
   }, [])
 
-  useEffect(() => { if (new URLSearchParams(window.location.search).get('open') === 'health') navigate('/health', { replace: true }) }, [navigate])
+  useEffect(() => { if (new URLSearchParams(window.location.search).get('open') === 'health') navigate('/health', { replace: true, state: { reminder: true } }) }, [navigate])
   useEffect(() => {
     if (first.current) {
       first.current = false

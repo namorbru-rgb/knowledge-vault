@@ -5,6 +5,15 @@
 export const changelog = [
   {
     date: '2026-12-27',
+    title: 'Neu: Verträge & Fristen',
+    changes: [
+      'Versicherungen, Abos, laufende Kosten und Steuern an einem Ort, unter «Mehr»',
+      'Du siehst, was alles zusammen im Jahr und im Monat kostet',
+      'Fristen stehen im Kalender, die Erinnerung kommt 30, 7 und 1 Tag vorher',
+    ],
+  },
+  {
+    date: '2026-12-27',
     title: 'Kalender: Termine sprechen und KAMA-net sehen',
     changes: [
       'Sag oder tippe «Zahnarzt am Dienstag um 14 Uhr», der Termin ist sofort eingetragen',
