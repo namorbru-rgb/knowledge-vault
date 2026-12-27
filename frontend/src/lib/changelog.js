@@ -18,7 +18,7 @@ export const changelog = [
     changes: [
       'Sag oder tippe «Zahnarzt am Dienstag um 14 Uhr», der Termin ist sofort eingetragen',
       'Termine lassen sich ändern, nicht nur löschen',
-      'Deine eigenen Termine aus KAMA-net erscheinen im Kalender, nur für dich sichtbar',
+      'Romans Termine aus KAMA-net erscheinen im Kalender, nur zum Lesen',
     ],
   },
   {

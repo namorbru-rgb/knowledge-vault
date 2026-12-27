@@ -42,7 +42,7 @@ export function companyEntries(list) {
     for (const at = new Date(`${item.day}T12:00`); entries.length < 62; at.setDate(at.getDate() + 1)) {
       const day = dayKey(at)
       if (entries.length && day > item.last_day) break
-      entries.push({ id: `kama:${item.id}:${day}`, day, time: day === item.day ? item.time : '', until: item.day === item.last_day ? item.end_time : '', title: item.title, type: 'company' })
+      entries.push({ id: `kama:${item.id}:${day}`, day, time: day === item.day ? item.time : '', until: item.day === item.last_day ? item.end_time : '', title: item.title, type: 'company', owner: item.owner || '', place: item.place || '' })
     }
     return entries
   })

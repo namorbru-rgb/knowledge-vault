@@ -124,10 +124,12 @@ before the frontend that uses it.
   (`calendar.mjs`) only proposes events; the app saves them with the person's own rights.
   Without the AI service `frontend/src/lib/eventSentence.js` reads simple sentences on the
   device. `GET family-chat?calendar=1` checks the live service with an invented sentence.
-- `family-calendar` shows a person's own appointments from KAMA-net. It only reads, and the
-  Hub stores no copy, so nobody else in the family can see them.
+- `family-calendar` shows a person's own appointments from KAMA-net and those shared with
+  them. It only reads, and the Hub stores no copy.
 - Hub and KAMA-net accounts of one person differ. The link is server-controlled:
   `auth.users.raw_app_meta_data.kama_calendar = {"users": [app user ids], "employees": [employee ids]}`.
+  A reader in the same family has `kama_calendar_shared = [{"owner": hub user id, "private_titles": false}]`.
+  Without `private_titles: true` private appointments appear as "Privat" with their time only.
   Never derive it from anything the person can edit. Remove the key to disconnect.
 - iCloud, Google and Outlook calendars are connected in KAMA-net (Kalender, "Kalender
   verbinden"). They are read there every hour and reach the Hub the same way.
