@@ -38,7 +38,7 @@ test('first signed-in opening prompts for a new password without a recovery emai
   await expect(page.getByText('Du brauchst weder dein altes Passwort noch eine E-Mail.')).toBeVisible()
   await page.getByLabel('Neues Passwort (mindestens 12 Zeichen)').fill('new-generated-password-2026')
   await page.getByRole('button',{name:'Neues Passwort speichern'}).click()
-  await expect(page.getByRole('heading',{name:'Dein Family Hub'})).toBeVisible()
+  await expect(page.getByLabel('Wissen durchsuchen')).toBeVisible()
   const mutation=requests.filter(r=>r.action==='set-own-password')
   expect(mutation).toHaveLength(1)
   expect(mutation[0]).toMatchObject({action:'set-own-password',confirm:true})

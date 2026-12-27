@@ -1,10 +1,10 @@
 // Übersetzt den technischen Stand der Transkription in eine ehrliche Auskunft.
 const reasons = [
-  [/no_spoken_transcript|no_audio_stream/i, 'Kein Transkript möglich: In diesem Video wird nicht gesprochen.'],
+  [/no[_ ]spoken[_ ]transcript|no_audio_stream/i, 'Kein Transkript möglich: In diesem Video wird nicht gesprochen.'],
   [/source_is_article/i, 'Kein Transkript möglich: Der Link führt zu einem Artikel, nicht zu einem Video.'],
   [/authentication_required|source_access_denied/i, 'Kein Transkript: Der Anbieter gibt das Video nur nach einer Anmeldung heraus.'],
   [/unsupported_source_url|unsupported url|Unsupported external video host/i, 'Kein Transkript: Dieser Link führt nicht direkt zu einem Video.'],
-  [/downloader_failed|cannot parse data/i, 'Kein Transkript: Das Video konnte beim Anbieter nicht geladen werden.'],
+  [/downloader_failed|yt-dlp failed|cannot parse data/i, 'Kein Transkript: Das Video konnte beim Anbieter nicht geladen werden.'],
 ]
 export function transcriptMessage(video) {
   if (video.transcript_status === 'done') return ''

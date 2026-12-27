@@ -91,6 +91,24 @@ needs her chosen address. Children remain profiles under a caregiver, without lo
   its owner's own folder, including for legacy service-role workers; traversal and
   encoded paths are rejected.
 
+## Wissen: library, pictures and saving
+
+- Navigation: Wissen (start page), Gesundheit, + (save), Kalender, Mehr. Every secondary
+  area lives under Mehr. Colours come from the variables in `frontend/src/index.css`; the
+  Tailwind `blue-*` classes are the pine accent, so pages need no colours of their own.
+- `kv_library` / `kv_library_item` return own entries and those shared through
+  `fh_knowledge_shares`. Search text and topics are maintained by triggers.
+  `topics_fixed` keeps topics that a person set by hand.
+- Preview pictures from Facebook expire, so `knowledge-inbox` stores a copy in the
+  private bucket `kv-previews` (`<owner>/<type>/<entry>`). Saving fetches it at once;
+  the cron job `family-hub-previews` retries missing ones, at most five times each.
+- Before migration `20261227130000` is installed the app falls back by itself
+  (`frontend/src/lib/libraryBefore.js`): existing feed, search in the browser, current
+  provider pictures, no topics and no iPhone sharing. It switches over at the next start.
+- iPhone share sheet: a personal key (`merk_…`, stored only as SHA-256 in
+  `kv_capture_keys`) lets a Shortcut add one link or note. It can never read.
+- `kv_capture`, `kv_preview_claim` and `kv_preview_save` are for the service role only.
+
 ## Reminders, AI and API operation
 
 Health supports symptoms/intensity/timeline, cases, visits, hospitalisations,
