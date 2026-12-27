@@ -9,14 +9,19 @@ const origins = new Set(['https://namorbru-rgb.github.io', 'http://localhost:517
 const quota = new Map<string, { count: number; start: number }>()
 const LIMIT = 60
 
-async function ask(messages: unknown[]) {
+async function ask(messages: unknown[], explain = false) {
   const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST', signal: AbortSignal.timeout(40_000),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
     // Nur Anbieter ohne Speicherung und ohne Training mit den Daten.
     body: JSON.stringify({ model: MODEL, max_tokens: 2500, temperature: 0, response_format: { type: 'json_object' }, provider: { data_collection: 'deny', zdr: true, allow_fallbacks: false }, messages }),
   })
-  if (!response.ok) { await response.body?.cancel(); return { status: response.status, output: '' } }
+  if (!response.ok) {
+    // Den Grund nur bei der Funktionskontrolle protokollieren, er könnte sonst Eingaben enthalten.
+    if (explain) console.error('family-chat check:', (await response.text()).slice(0, 300))
+    else await response.body?.cancel()
+    return { status: response.status, output: '' }
+  }
   return { status: 200, output: (await response.json())?.choices?.[0]?.message?.content ?? '' }
 }
 
@@ -26,7 +31,7 @@ async function selfTest() {
   if (!key) return { ok: false, stage: 'key' }
   const context = { persons: [{ id: 't', name: 'Test' }], person: 'Test', personId: 't', cases: [], entries: [], today: '2026-01-10' }
   const started = Date.now()
-  const { status, output } = await ask([{ role: 'system', content: buildPrompt(context) }, { role: 'user', content: 'Seit gestern Spannen im Rücken, der Unterrücken schmerzt ein bisschen und kein Fieber.' }])
+  const { status, output } = await ask([{ role: 'system', content: buildPrompt(context) }, { role: 'user', content: 'Seit gestern Spannen im Rücken, der Unterrücken schmerzt ein bisschen und kein Fieber.' }], true)
     .catch(() => ({ status: 0, output: '' }))
   const answer = status === 200 ? readAnswer(output, context) : null
   return { ok: answer?.create.length === 2, stage: status === 200 ? 'answer' : `provider_${status}`, ms: Date.now() - started, answer }
