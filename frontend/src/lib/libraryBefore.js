@@ -2,6 +2,7 @@
 // Funktionen und sucht im Browser. Kann weg, sobald die Erweiterung überall läuft.
 import { supabase as sb } from './supabase'
 import { family } from './family'
+import { urlKey } from './urlKey'
 
 const PAGE = 100
 export const fold = text => (text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss')
@@ -12,11 +13,6 @@ export function cleanTitle(title, description, url) {
     || /^[\d.,\s]+(k|m|b|mio\.?|tsd\.?)?\s*(views|aufrufe|reactions|reaktionen)/i.test(text)) text = (description || '').split('\n').map(line => line.trim()).find(Boolean) || ''
   return text.replace(/(\s*#[^\s#]+)+\s*$/, '').split('\n')[0].trim().slice(0, 200) || null
 }
-export function urlKey(url) {
-  const social = /^https?:\/\/([a-z0-9-]+\.)*(facebook\.com\/(share|reel)\/|instagram\.com\/|tiktok\.com\/|fb\.watch\/)/i.test(url)
-  return (social ? url.split('?')[0] : url.split('#')[0].replace(/[?&](utm_[a-z]+|fbclid|mibextid)=[^&]*/gi, '')).replace(/^https?:\/\/(www\.|m\.)?/i, '').replace(/[/?&]+$/, '')
-}
-
 async function feed(offset) {
   const { data, error } = await sb.rpc('fh_knowledge_feed', { p_limit: PAGE, p_offset: offset })
   if (error) throw error
