@@ -5,6 +5,15 @@
 export const changelog = [
   {
     date: '2026-12-27',
+    title: 'Kalender und klare Transkript-Anzeige',
+    changes: [
+      'Neuer Kalender mit Terminen, Arztbesuchen und ablaufenden Dokumenten',
+      'Eigene Termine lassen sich für die ganze Familie sichtbar machen',
+      'Videos ohne Transkript zeigen jetzt den Grund statt «wird verarbeitet»',
+    ],
+  },
+  {
+    date: '2026-12-27',
     title: 'Anmeldung repariert',
     changes: [
       'Anmeldung funktioniert wieder mit dem aktuellen Zugangsschlüssel der App',

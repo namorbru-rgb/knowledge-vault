@@ -38,7 +38,7 @@ test('mobile personal login, module navigation and recurring health entry withou
   await page.getByRole('button',{name:'Anmelden',exact:true}).click()
   await expect(page.getByRole('heading',{name:'Dein Family Hub'})).toBeVisible()
   const tiles = page.locator('.hub-tile')
-  await expect(tiles).toHaveCount(4)
+  await expect(tiles).toHaveCount(5)
   const first = await tiles.nth(0).boundingBox(), second = await tiles.nth(1).boundingBox()
   expect(first.y).toBe(second.y)
   expect(second.x).toBeGreaterThan(first.x)

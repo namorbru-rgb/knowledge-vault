@@ -3,6 +3,7 @@ import { useParams, useLocation, Link } from 'react-router-dom'
 import { api } from '../lib/api'
 import { colorClass } from './SettingsPage'
 import { PersonBadge } from '../components/PersonFilter'
+import { transcriptLabel, transcriptMessage } from '../lib/transcriptStatus'
 
 function getDomain(url) {
   try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' }
@@ -161,7 +162,7 @@ export default function VideoDetailPage() {
                 <span className={`px-2 py-0.5 rounded-full text-xs border ${colorClass(category.color)}`}>{category.name}</span>
               )}
               <PersonBadge person={person} />
-              <span className="text-xs text-subtle capitalize">{video.transcript_status}</span>
+              <span className="text-xs text-subtle">{transcriptLabel(video.transcript_status)}</span>
             </div>
             <button onClick={save} disabled={!dirty || saving}
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-sm font-medium transition-colors">
@@ -170,11 +171,6 @@ export default function VideoDetailPage() {
           </div>
           {savedAt > 0 && Date.now() - savedAt < 4000 && (
             <p className="text-xs text-green-600 dark:text-green-400">Gespeichert.</p>
-          )}
-          {video.transcript_error && (
-            <p className="text-xs text-red-600 dark:text-red-400 break-words">
-              Transkriptions-Fehler: {video.transcript_error}
-            </p>
           )}
         </div>
       </div>
@@ -197,11 +193,8 @@ export default function VideoDetailPage() {
         </div>
       )}
 
-      {video.transcript_status === 'pending' && (
-        <div className="bg-surface border border-line rounded-xl p-6 text-center">
-          <p className="text-muted">⏳ Transkript wird verarbeitet...</p>
-          <p className="text-xs text-subtle mt-2">Dies kann je nach Videolänge einige Minuten dauern.</p>
-        </div>
+      {transcriptMessage(video) && !video.segments?.length && (
+        <p className="bg-surface border border-line rounded-xl p-6 text-center text-muted">{transcriptMessage(video)}</p>
       )}
     </div>
   )

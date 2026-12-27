@@ -11,6 +11,7 @@ const navItems = [
   { to: '/health', label: 'Gesundheit', icon: 'health' },
   { to: '/knowledge', label: 'Knowledge', icon: 'knowledge' },
   { to: '/documents', label: 'Dokumente', icon: 'documents' },
+  { to: '/calendar', label: 'Kalender', icon: 'calendar' },
   { to: '/family', label: 'Familie', icon: 'family' },
 ]
 const knowledgeItems = [
