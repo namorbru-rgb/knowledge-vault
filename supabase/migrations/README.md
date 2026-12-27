@@ -6,6 +6,11 @@
 4. `20261013202206_family_hub_extraction_limits.sql`: database-enforced extraction quota.
 5. `20261013202642_knowledge_media_owner_paths.sql`: worker-safe photo ownership/path constraint.
 
+Later migrations are applied in file order. `20261227140000_health_care_profiles.sql`
+(shared profiles for relatives without an account, state notes) must be live before
+the frontend that uses it; the same goes for the Edge Function `family-chat`
+(`verify_jwt` off, it checks the personal session itself).
+
 Deployment also stores newly generated VAPID/cron credentials in Supabase Vault and
 registers a one-minute cron job; credential values are never committed. Existing
 Knowledge data and Storage metadata are snapshotted in a non-exposed backup schema

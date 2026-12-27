@@ -8,11 +8,18 @@ export const changelog = [
     title: 'Neues Wissen: Bilder, eine Suche, ein Plus',
     changes: [
       'Die App startet direkt mit deinem Wissen als Bilderwand',
-      'Die Suche findet auch Wortteile, verwandte Wörter und was im Video gesagt wird',
-      'Vorschaubilder werden dauerhaft gespeichert und verschwinden nicht mehr',
+      'Eine Suche für alles, auch für Wortteile und was in deinen Videos gesagt wird',
+      'Abgelaufene Vorschaubilder werden wieder geladen',
       'Links, Notizen und Fotos über ein einziges Plus merken',
-      'Themen wie Rezepte oder Gesundheit werden automatisch erkannt',
-      'Links direkt aus Facebook und anderen Apps mit dem iPhone teilen',
+    ],
+  },
+  {
+    date: '2026-12-27',
+    title: 'Gesundheit: Atlas trägt ein, alles auf einen Blick',
+    changes: [
+      'Sprechen oder tippen, was los ist: Atlas macht daraus Einträge, auch mehrere auf einmal',
+      'Übersicht pro Person: wie es geht, was ansteht, was wann war und wo am Körper',
+      'Zusammengehöriges liegt beim selben Vorfall, mit Terminen, Fotos und Berichten',
     ],
   },
   {

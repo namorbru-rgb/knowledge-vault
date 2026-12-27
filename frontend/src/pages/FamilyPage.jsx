@@ -12,6 +12,7 @@ export default function FamilyPage() {
   const [families, setFamilies] = useState([])
   const [userId, setUserId] = useState('')
   const [name, setName] = useState('')
+  const [relative, setRelative] = useState('')
   const [familyName, setFamilyName] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [busy, setBusy] = useState(false)
@@ -38,6 +39,7 @@ export default function FamilyPage() {
 
   const ownProfile = persons.find(p => p.fh_kind === 'self')
   const children = persons.filter(p => p.fh_kind === 'child')
+  const relatives = persons.filter(p => p.fh_kind === 'care')
   const otherAdults = members.filter(m=>m.user_id!==userId && members.some(own=>own.user_id===userId&&own.family_id===m.family_id))
     .filter((m,i,arr)=>arr.findIndex(x=>x.user_id===m.user_id)===i)
 
@@ -97,10 +99,14 @@ export default function FamilyPage() {
         <h3 className="font-medium">Kinderprofile</h3>
         {children.map(c => <p key={c.id} className="rounded-lg bg-elevated px-3 py-2">{c.name}</p>)}
       </div>}
+      {relatives.length > 0 && <div className="space-y-1">
+        <h3 className="font-medium">Betreute Angehörige</h3>
+        {relatives.map(r => <p key={r.id} className="rounded-lg bg-elevated px-3 py-2">{r.name}</p>)}
+      </div>}
       {!!persons.length && !!otherAdults.length && <details className="border border-line rounded-xl p-3">
         <summary className="cursor-pointer font-medium">Wer darf für uns Beschwerden erfassen?</summary>
         <div className="space-y-3 mt-3">
-          <p className="text-sm text-muted">Hier erlaubst du anderen Familienmitgliedern, neue Gesundheitseinträge für dein Profil oder die Kinder unter deiner Verantwortung zu erfassen. Bestehende private Akten bleiben geschützt.</p>
+          <p className="text-sm text-muted">Hier erlaubst du anderen Familienmitgliedern, neue Gesundheitseinträge für dein Profil oder die Kinder unter deiner Verantwortung zu erfassen. Bestehende private Akten bleiben geschützt. Bei betreuten Angehörigen seht ihr alle Einträge gemeinsam.</p>
           {persons.map(p=><div key={p.id} className="space-y-2">
             <h3 className="font-semibold text-sm">{p.name}</h3>
             {otherAdults.map(m=>{
@@ -125,6 +131,18 @@ export default function FamilyPage() {
             <input className="hub-input" required value={name} onChange={event => setName(event.target.value)} />
           </label>
           <button className="hub-button" disabled={busy}>Kinderprofil anlegen</button>
+        </form>
+      </details>
+      <details className="border border-line rounded-xl p-3">
+        <summary className="cursor-pointer font-medium">Angehörige ohne eigenes Konto hinzufügen</summary>
+        <form className="space-y-2 mt-3" onSubmit={event => run(event, async () => {
+          await family.addPerson(relative.trim(), 'care'); setRelative('')
+        })}>
+          <p className="text-sm text-muted">Für jemanden, den ihr gemeinsam betreut. Wer mithilft, erlaubst du danach oben.</p>
+          <label className="hub-label">Name
+            <input className="hub-input" required value={relative} onChange={event => setRelative(event.target.value)} />
+          </label>
+          <button className="hub-button" disabled={busy}>Profil anlegen</button>
         </form>
       </details>
     </section>

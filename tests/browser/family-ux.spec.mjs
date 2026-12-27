@@ -51,7 +51,8 @@ test('family member records health entries for spouse and children',async ({page
   for(const name of ['Katarina','Roman','Aurelia','Arthur'])
     await expect(names.getByRole('button',{name,exact:true})).toBeVisible()
   await names.getByRole('button',{name:'Aurelia'}).click()
-  await page.getByRole('button',{name:'Husten',exact:true}).click()
+  await page.getByText('Genauer erfassen: Einnahmen, Arztbesuch, Ernährung').click()
+  await page.locator('form').filter({hasText:'Welche Beschwerde?'}).getByRole('button',{name:'Husten',exact:true}).click()
   // A parent can record a symptom period from weeks ago, including precise times.
   const period=page.getByRole('region',{name:'Beschwerdezeitraum'})
   await period.getByLabel('Von (Datum)').fill('2026-08-03')

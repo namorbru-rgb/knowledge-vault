@@ -3,7 +3,7 @@ async function result(query) { const { data, error } = await query; if (error) t
 async function uid() { const { data: { user }, error } = await sb.auth.getUser(); if (error || !user) throw new Error('Bitte erneut anmelden.'); return user.id }
 export const family = {
   userId: uid,
-  persons: () => result(sb.from('kv_persons').select('*').in('fh_kind', ['self','child']).order('name')),
+  persons: () => result(sb.from('kv_persons').select('*').in('fh_kind', ['self','child','care']).order('name')),
   // Canonical profiles with explicit caregiver authorisation.
   selectableProfiles: () => result(sb.rpc('fh_selectable_profiles')),
   carePermissions: () => result(sb.from('fh_profile_care').select('*')),
@@ -12,12 +12,33 @@ export const family = {
   })),
   revokeCare: (personId, caregiverId) => result(sb.from('fh_profile_care').delete()
     .eq('person_id', personId).eq('caregiver_id', caregiverId)),
-  createForPerson: ({ person_id, kind, title, occurred_at, intensity = null, details = {} }) =>
-    result(sb.rpc('fh_create_for_person', {
+  createForPerson: async ({ person_id, kind, title, occurred_at, intensity = null, details = {} }) => {
+    const save = strength => result(sb.rpc('fh_create_for_person', {
       p_person: person_id, p_kind: kind, p_title: title,
-      p_at: occurred_at, p_intensity: intensity, p_details: details,
-    })),
-  addPerson: async (name, kind) => result(sb.from('kv_persons').insert({ user_id: await uid(), name, fh_kind: kind }).select().single()),
+      p_at: occurred_at, p_intensity: strength, p_details: details,
+    }))
+    try { return await save(intensity) } catch (error) {
+      // Ohne die Migration health_care_profiles verlangt die Datenbank eine Stärke und kennt 'note' nicht.
+      if (!error.message.includes('Ungültiger Gesundheitseintrag')) throw error
+      if (kind === 'note') throw new Error('Das habe ich noch nicht verstanden. Nenn kurz die Beschwerde und die Körperstelle.', { cause: error })
+      if (kind !== 'symptom' || intensity !== null) throw error
+      const id = await save(0)
+      try { await result(sb.from('fh_resources').update({ intensity: null }).eq('id', id).select().single()) }
+      catch (failed) { await sb.from('fh_resources').delete().eq('id', id); throw failed }
+      return id
+    }
+  },
+  healthChat: async body => {
+    const { data, error } = await sb.functions.invoke('family-chat', { body })
+    if (error || !data) throw new Error('Atlas ist gerade nicht erreichbar.')
+    return data
+  },
+  addPerson: async (name, kind) => {
+    try { return await result(sb.from('kv_persons').insert({ user_id: await uid(), name, fh_kind: kind }).select().single()) } catch (error) {
+      if (error.message.includes('kv_persons_fh_kind_check')) throw new Error('Gemeinsame Profile sind noch nicht freigeschaltet.', { cause: error })
+      throw error
+    }
+  },
   members: () => result(sb.from('fh_members').select('*')),
   families: () => result(sb.from('fh_families').select('*')),
   createFamily: (name, displayName) => result(sb.rpc('fh_create_family', { p_name: name, p_display_name: displayName })),
@@ -67,7 +88,7 @@ export const family = {
 }
 export const kinds = {
   symptom: 'Beschwerde', case: 'Gesundheitsfall', visit: 'Arztbesuch', hospital: 'Hospitalisation',
-  examination: 'Untersuchung', prescription: 'Rezept', medication: 'Medikament / Vitamin / Supplement', nutrition: 'Ernährung', reminder: 'Erinnerung',
+  examination: 'Untersuchung', prescription: 'Rezept', medication: 'Medikament / Vitamin / Supplement', nutrition: 'Ernährung', reminder: 'Erinnerung', note: 'Zustand',
 }
 export const symptomCatalog = ['Kopfschmerzen','Rückenschmerzen','Bauchschmerzen','Müdigkeit','Übelkeit','Schwindel','Husten','Fieber','Andere Beschwerde']
 export function localDay(date = new Date()) { return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}` }
