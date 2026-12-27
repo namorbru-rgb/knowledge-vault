@@ -5,6 +5,14 @@
 export const changelog = [
   {
     date: '2026-12-27',
+    title: 'Mikrofon nur noch einmal freigeben',
+    changes: [
+      'Nach der ersten Aufnahme fragt das iPhone nicht mehr bei jeder weiteren nach',
+      'Dazwischen ist das Mikrofon stumm, nach 15 Minuten ohne Aufnahme schliesst es sich',
+    ],
+  },
+  {
+    date: '2026-12-27',
     title: 'Mit Puk sprechen',
     changes: [
       'Roman spricht oder tippt unter «Mehr», Puk antwortet mit Text und Stimme',
