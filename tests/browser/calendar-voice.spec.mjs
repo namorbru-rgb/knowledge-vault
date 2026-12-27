@@ -36,7 +36,7 @@ async function open(page, { chat, company = { linked: false, entries: [] } }) {
 test('Termin sprechen, sehen, teilen, ändern', async ({ page }) => {
   const state = await open(page, {
     chat: () => ({ heard: 'Zahnarzt übermorgen um 14 Uhr', reply: 'Ist eingetragen.', events: [{ title: 'Zahnarzt', kind: 'visit', person_id: pid, day: day(2), time: '14:00', end_time: '15:00', notes: '' }] }),
-    company: { linked: true, entries: [{ id: 'k1', title: 'Musterbesprechung', day: day(2), last_day: day(2), time: '09:00', end_time: '10:00' }] },
+    company: { linked: true, entries: [{ id: 'k1', owner: 'Tom', title: 'Musterbesprechung', place: 'Musterweg 1', day: day(2), last_day: day(2), time: '09:00', end_time: '10:00' }] },
   })
   await page.getByRole('button', { name: 'Sprechen' }).click()
   await page.waitForTimeout(900)
@@ -47,7 +47,8 @@ test('Termin sprechen, sehen, teilen, ändern', async ({ page }) => {
   expect(state.rows[0]).toMatchObject({ kind: 'visit', title: 'Zahnarzt', details: { all_day: false, end_time: '15:00' } })
   const today = page.locator('section[aria-labelledby="calendar-day"]')
   await expect(today.getByText('Musterbesprechung')).toBeVisible()
-  await expect(today.getByText('KAMA-net · nur für dich sichtbar')).toBeVisible()
+  await expect(today.getByText('KAMA-net · Tom')).toBeVisible()
+  await expect(today.getByText('Musterweg 1')).toBeVisible()
   await expect(today.getByRole('button', { name: 'Musterbesprechung löschen' })).toHaveCount(0)
   await page.screenshot({ path: 'test-results/calendar-voice.png', fullPage: true, animations: 'disabled' })
   await page.getByRole('button', { name: 'Für die Familie sichtbar machen' }).click()

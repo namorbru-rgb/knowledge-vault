@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildCalendarPrompt, readCalendarAnswer } from '../supabase/functions/family-chat/calendar.mjs'
-import { readLink, toEntries } from '../supabase/functions/family-calendar/entries.mjs'
+import { readLink, readShared, toEntries } from '../supabase/functions/family-calendar/entries.mjs'
 import { parseEventSentence } from '../frontend/src/lib/eventSentence.js'
 import { companyEntries } from '../frontend/src/lib/calendar.js'
 
@@ -43,10 +43,28 @@ test('KAMA-net-Termine in Schweizer Zeit, ohne Doppel und Abgesagtes', () => {
     { id: '2', title: 'Muster', start_time: '2027-01-05T13:00:00Z', end_time: null, status: 'planned' },
     { id: '3', title: 'Abgesagt', start_time: '2027-01-05T13:00:00Z', end_time: null, status: 'cancelled' },
     { id: '4', title: 'Messe', start_time: '2027-07-05T22:00:00Z', end_time: '2027-07-07T22:00:00Z', status: 'planned' },
-  ], [{ entry_id: '1', title: 'Muster' }])
+  ], [{ entry_id: '1', title: 'Muster', description: 'Notiz\n\nOrt: Musterweg 1' }])
   assert.deepEqual(entries, [
-    { id: '1', title: 'Muster', day: '2027-01-05', last_day: '2027-01-05', time: '14:00', end_time: '15:00' },
-    { id: '4', title: 'Messe', day: '2027-07-06', last_day: '2027-07-07', time: '', end_time: '' },
+    { id: '1', owner: '', title: 'Muster', place: 'Musterweg 1', day: '2027-01-05', last_day: '2027-01-05', time: '14:00', end_time: '15:00' },
+    { id: '4', owner: '', title: 'Messe', place: '', day: '2027-07-06', last_day: '2027-07-07', time: '', end_time: '' },
   ])
   assert.deepEqual(companyEntries(entries).map(e => [e.day, e.time, e.until]), [['2027-01-05', '14:00', '15:00'], ['2027-07-06', '', ''], ['2027-07-07', '', '']])
+})
+test('Freigegebene KAMA-net-Termine zeigen private Titel nur mit ausdrücklicher Erlaubnis', () => {
+  const owner = '00000000-0000-4000-8000-000000000001'
+  assert.deepEqual(readShared(undefined), [])
+  assert.deepEqual(readShared({ kama_calendar_shared: [{ owner: 'x' }, null, { owner, private_titles: 'true' }] }), [{ owner, privateTitles: false }])
+  assert.equal(readShared({ kama_calendar_shared: [{ owner, private_titles: true }] })[0].privateTitles, true)
+  const rows = [
+    { id: '1', title: 'Geheim', is_private: true, start_time: '2027-01-05T13:00:00Z', end_time: null },
+    { id: '2', title: 'Geheim', entry_type: 'private', start_time: '2027-01-06T13:00:00Z', end_time: null },
+    { id: '3', title: 'Sitzung', is_private: false, entry_type: 'internal', start_time: '2027-01-07T13:00:00Z', end_time: null },
+  ]
+  const shown = toEntries(rows, [{ entry_id: '1', title: 'Geheim', description: 'Ort: Geheim' }], { owner: 'Tom', privateTitles: false })
+  assert.deepEqual(shown.map(e => [e.owner, e.title, e.place]), [['Tom', 'Privat', ''], ['Tom', 'Privat', ''], ['Tom', 'Sitzung', '']])
+})
+test('Mit Erlaubnis sieht die Familie Titel und Ort privater Termine', () => {
+  const [entry] = toEntries([{ id: '1', title: 'Privat', is_private: true, start_time: '2027-01-05T13:00:00Z' }],
+    [{ entry_id: '1', title: 'Coiffeur', description: 'Ort: Musterweg 1' }], { owner: 'Tom', privateTitles: true })
+  assert.deepEqual([entry.owner, entry.title, entry.place], ['Tom', 'Coiffeur', 'Musterweg 1'])
 })

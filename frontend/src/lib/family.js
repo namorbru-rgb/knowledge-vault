@@ -58,7 +58,7 @@ export const family = {
     if (!Array.isArray(answer.events)) throw new Error('Die KI antwortet gerade nicht.')
     return answer
   },
-  // Eigene Termine aus KAMA-net, nur zum Anzeigen. Ohne verknüpftes Konto ist die Liste leer.
+  // Eigene und freigegebene Termine aus KAMA-net, nur zum Anzeigen. Ohne Verknüpfung ist die Liste leer.
   companyCalendar: async () => {
     const { data, error } = await sb.functions.invoke('family-calendar', { body: {} })
     if (error || !Array.isArray(data?.entries)) throw new Error('KAMA-net antwortet gerade nicht.')
