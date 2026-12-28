@@ -26,14 +26,19 @@ function useColumns() {
 /** Verteilt die Einträge der Reihe nach auf die jeweils kürzeste Spalte, damit das Neueste überall oben steht.
  *  Wer einen Platz hat, behält ihn: Nachgeladenes verschiebt nichts. */
 function useWall(items, columns, shapeFor) {
-  const kept = useRef({ ids: [], places: [], heights: [], columns: 0 })
+  const kept = useRef({ ids: [], places: [], columns: 0 })
   const last = kept.current
   const same = last.columns === columns && last.ids.every((id, i) => items[i]?.id === id)
-  const now = same ? last : { ids: [], places: [], heights: Array(columns).fill(0), columns }
-  if (now.ids.length < items.length) for (const item of items.slice(now.ids.length)) {
-    const place = now.heights.indexOf(Math.min(...now.heights))
-    now.heights[place] += 1 / shapeFor(item) + .24 + .11 * Math.min(3, Math.ceil(titleOf(item).length / 21)) // Bild, Datum, Titelzeilen; Einheit ist die Spaltenbreite.
-    now.ids.push(item.id); now.places.push(place)
+  const now = same ? last : { ids: [], places: [], columns }
+  if (now.ids.length < items.length) {
+    // Bild, Datum und Titelzeilen; Einheit ist die Spaltenbreite. Gerechnet wird mit den Bildern, wie sie inzwischen aussehen.
+    const height = item => 1 / shapeFor(item) + .24 + .11 * Math.min(3, Math.ceil(titleOf(item).length / 21))
+    const heights = Array(columns).fill(0)
+    items.forEach((item, i) => {
+      const place = now.places[i] ?? heights.indexOf(Math.min(...heights))
+      heights[place] += height(item)
+      if (i === now.ids.length) { now.ids.push(item.id); now.places.push(place) }
+    })
   }
   kept.current = now
   return Array.from({ length: columns }, (_, c) => items.filter((_, i) => now.places[i] === c))

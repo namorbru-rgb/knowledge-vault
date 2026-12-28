@@ -56,7 +56,8 @@ test('the library lists the newest first, archived links by their own date, unda
   const db = await setup()
   try {
     await db.exec(`insert into kv_links(user_id,url,title,summary) values ('${C}','https://x.com/a/status/1','Alt','X · @a · Linkarchiv · K-1234abcd · Gesendet am 21.11.2026'),
-      ('${C}','https://x.com/a/status/2','Ohne Datum','X · @a · Linkarchiv · K-1234abce · Versanddatum offen'),('${C}','https://x.com/a/status/3','Neuer','X · @a · Linkarchiv · K-1234abcf · Archiviert am 02.12.2026');`)
+      ('${C}','https://x.com/a/status/2','Ohne Datum','X · @a · Linkarchiv · K-1234abce · Versanddatum offen'),('${C}','https://x.com/a/status/3','Neuer','X · @a · Linkarchiv · K-1234abcf · Archiviert am 02.12.2026'),
+      ('${C}','https://x.com/a/status/3?s=20','Neuer doppelt','X · @a · Linkarchiv · K-1234abd0 · Versanddatum offen');`)
     const items = (await find(db, C, '')).items
     assert.deepEqual(items.slice(-3).map(i => i.title), ['Neuer', 'Alt', 'Ohne Datum'])
     assert.equal(items.at(-1).created_at, null)

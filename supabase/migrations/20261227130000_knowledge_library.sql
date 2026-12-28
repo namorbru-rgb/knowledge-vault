@@ -177,7 +177,7 @@ language sql stable security definer set search_path = '' as $$
     select 'note', n.id, n.user_id, left(split_part(n.content, E'\n', 1), 200), n.content, null, null, n.topics, n.created_at, n.search_text, null, n.id::text
     from public.kv_notes n where n.user_id = any(p_owners)
   ) i
-  order by i.owner_id, i.dedupe, (i.type = 'video') desc, (i.transcript_status = 'done') desc nulls last, (i.preview_path is not null) desc, i.created_at desc
+  order by i.owner_id, i.dedupe, (i.type = 'video') desc, (i.transcript_status = 'done') desc nulls last, (i.preview_path is not null) desc, i.created_at desc nulls last
 $$;
 
 -- Zerlegt die Eingabe in Suchwörter. «Haare» findet auch «Haarwuchs»,
