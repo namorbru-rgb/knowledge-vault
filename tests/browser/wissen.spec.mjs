@@ -1,3 +1,4 @@
+import { keyHash } from '../../supabase/functions/knowledge-inbox/capture.mjs'
 import { test, expect } from '@playwright/test'
 import { backend, login, me, members, other } from '../helpers/browser.mjs'
 
@@ -51,9 +52,9 @@ function world() {
       const part = (url.searchParams.get('url') || '').replace(/^ilike\.%|%$/g, '').replace(/\\(.)/g, '$1')
       return (state.links || []).filter(row => row.url.includes(part))
     }
-    if (/^\/rest\/v1\/kv_(videos|links|notes|capture_keys)$/.test(path) && method !== 'GET') {
+    if (/^\/rest\/v1\/kv_(videos|links|notes)$|^\/rest\/v1\/kv_api_keys$/.test(path) && method !== 'GET') {
       state.writes.push({ path, method, body })
-      if (method !== 'POST' || path.endsWith('keys')) return null
+      if (method !== 'POST' || path.endsWith('keys') ) return null
       const row = { type: path.endsWith('videos') ? 'video' : path.endsWith('links') ? 'link' : 'note', id: id(50 + state.writes.length), title: body.content || null, url: body.url || null, topics: [], created_at: '2026-12-27T10:00:00Z', mine: true, owner_name: 'Mara' }
       state.items.unshift(row)
       return row
@@ -147,11 +148,19 @@ test('sharing, iPhone setup, dark view and logout live under Mehr', async ({ pag
   const nav = page.getByRole('navigation', { name: 'Hauptnavigation' })
   await nav.getByRole('link', { name: 'Mehr' }).click()
   await shot(page, 'mehr')
-  await page.getByRole('link', { name: /Aus Facebook merken/ }).click()
+  await page.getByRole('link', { name: /Direkt teilen/ }).click()
   await page.getByRole('button', { name: 'Einrichtung starten' }).click()
-  await expect(page.getByText(/^merk_[A-Za-z0-9_-]{43}$/)).toBeVisible()
-  expect(state.writes[0].body.key_hash).toMatch(/^[0-9a-f]{64}$/)
-  await shot(page, 'teilen')
+  const address = await page.locator('code').innerText()
+  expect(address).toMatch(/\/functions\/v1\/knowledge-inbox\?k=merk_[A-Za-z0-9_-]{43}&u=$/)
+  // The server must recognise exactly this key, and only its hash is stored.
+  expect(state.writes[0].body).toMatchObject({ key_hash: await keyHash(address.match(/merk_[\w-]+/)[0]), user_id: me })
+  expect(JSON.stringify(state.writes[0].body)).not.toContain('merk_')
+  await expect(page.getByRole('link', { name: 'Kurzbefehle öffnen' })).toHaveAttribute('href', 'shortcuts://create-shortcut')
+  await page.screenshot({ path: 'test-results/teilen.png', fullPage: true, animations: 'disabled' })
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByRole('button', { name: 'Teilen ausschalten' }).click()
+  await expect(page.getByRole('button', { name: 'Einrichtung starten' })).toBeVisible()
+  expect(state.writes.at(-1).method).toBe('DELETE')
   await nav.getByRole('link', { name: 'Mehr' }).click()
   await page.getByRole('link', { name: /Familie/ }).click()
   const ai = page.getByRole('switch', { name: 'KI-Assistenten von Tom dürfen mein Wissen lesen' })
@@ -250,7 +259,7 @@ test('the app also works before the library migration is installed', async ({ pa
   await page.getByRole('button', { name: 'Schliessen' }).click()
   await page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Mehr' }).click()
   await expect(page.getByRole('link', { name: /KI-Assistenten/ })).toBeVisible()
-  await expect(page.getByRole('link', { name: /Aus Facebook merken/ })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Direkt teilen/ })).toBeVisible()
 })
 
 test('switching the account in another tab shows nothing of the previous person', async ({ page, context }) => {

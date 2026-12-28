@@ -26,7 +26,6 @@ export const library = {
   list: ({ query = '', topic = null, owner = null, offset = 0 } = {}) =>
     call('kv_library', { p_query: query, p_topic: topic, p_owner: owner, p_limit: 30, p_offset: offset }, () => before.list(query, offset, owner), owner && nothing),
   item: (type, id) => call('kv_library_item', { p_type: type, p_id: id }, () => before.item(type, id)),
-  isInstalled: async () => { await call('kv_find_url', { p_url: 'https://example.com/' }, () => null); return installed },
 }
 
 const day = iso => (iso ? new Date(iso).toLocaleDateString('de-CH', { day: 'numeric', month: 'long', year: 'numeric' }) : '')
@@ -144,7 +143,7 @@ export async function forget(item) {
   if (item.url) {
     const { data: { user } } = await sb.auth.getUser()
     // Nur bis zum ersten Parameter vorfiltern: dazwischen entfernte Angaben stehen noch in der gespeicherten Adresse.
-    const key = urlKey(item.url), pattern = `%${key.split('?')[0].replace(/[\\%_]/g, '\\$&')}%`
+    const key = urlKey(item.url), pattern = `%${key.split(/[?&]/)[0].replace(/[\\%_]/g, '\\$&')}%`
     const same = await Promise.all([['kv_videos', api.deleteVideo], ['kv_links', api.deleteLink]].map(async ([table, remove]) => {
       const { data, error } = await sb.from(table).select('id,url').eq('user_id', user?.id).ilike('url', pattern)
       if (error) throw new Error(error.message)
@@ -156,16 +155,30 @@ export async function forget(item) {
   if (item.preview_path) await sb.storage.from('kv-previews').remove([item.preview_path])
 }
 
-// Einmal-Schlüssel für das Teilen vom iPhone: er kann nur hinzufügen, nie lesen.
-export async function createCaptureKey() {
-  const bytes = crypto.getRandomValues(new Uint8Array(32))
-  const key = `merk_${btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '')}`
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key))
-  const hash = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('')
-  const { data: { user } } = await sb.auth.getUser()
-  const { error } = await sb.from('kv_capture_keys').insert({ key_hash: hash, user_id: user?.id })
-  if (error) throw new Error('Der Schlüssel konnte nicht erstellt werden. Bitte nochmals versuchen.')
-  return key
+// Persönlicher Schlüssel für das Teilen vom iPhone: er kann nur hinzufügen, nie lesen.
+// Gespeichert ist nur sein Hash, mit «capture:» davor: so gilt er nie als alter Lese-Schlüssel.
+const SHARE = 'Teilen vom iPhone'
+export const shareKeys = {
+  exists: async () => {
+    const { data, error } = await sb.from('kv_api_keys').select('id').eq('name', SHARE).limit(1)
+    if (error) throw new Error('Das konnte nicht geladen werden. Bitte nochmals versuchen.')
+    return data.length > 0
+  },
+  create: async () => {
+    const bytes = crypto.getRandomValues(new Uint8Array(32))
+    const key = `merk_${btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '')}`
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key))
+    const key_hash = 'capture:' + [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('')
+    const { data: { user } } = await sb.auth.getUser()
+    const { error } = await sb.from('kv_api_keys').insert({ key_hash, name: SHARE, user_id: user?.id })
+    if (error) throw new Error('Die Einrichtung konnte nicht gestartet werden. Bitte nochmals versuchen.')
+    return key
+  },
+  removeAll: async () => {
+    const { data: { user } } = await sb.auth.getUser()
+    const { error } = await sb.from('kv_api_keys').delete().eq('name', SHARE).eq('user_id', user?.id)
+    if (error) throw new Error('Ausschalten hat nicht geklappt. Bitte nochmals versuchen.')
+  },
 }
 
 // Meldet der Bilderwand, dass sich etwas geändert hat.

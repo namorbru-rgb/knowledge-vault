@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom'
 import HubIcon from '../components/HubIcon'
 import ChangelogModal from '../components/ChangelogModal'
 import { puk } from '../lib/puk'
-import { library } from '../lib/library'
 import { getInitialTheme, setTheme } from '../lib/theme'
 
 const areas = [
@@ -13,7 +12,7 @@ const areas = [
   { to: '/family', icon: 'family', name: 'Familie', text: 'Wer sieht was, Profile und Anmeldung' },
 ]
 const extras = [
-  { to: '/teilen', needsUpdate: true, icon: 'share', name: 'Aus Facebook merken', text: 'Teilen-Knopf auf dem iPhone einrichten' },
+  { to: '/teilen', icon: 'share', name: 'Direkt teilen', text: 'Aus Facebook, YouTube, X und Safari merken' },
   { to: '/settings', icon: 'spark', name: 'KI-Assistenten', text: 'Claude oder ChatGPT verbinden' },
 ]
 const voice = { to: '/voice', icon: 'voice', name: 'Puk', text: 'Mit deiner KI sprechen' }
@@ -21,8 +20,6 @@ const row = item => <Link key={item.to} to={item.to}><HubIcon name={item.icon} /
 
 export default function MorePage({ onLogout }) {
   const [theme, setLook] = useState(getInitialTheme)
-  const [installed, setInstalled] = useState(false)
-  useEffect(() => { library.isInstalled().then(setInstalled).catch(() => {}) }, [])
   const [hasPuk, setHasPuk] = useState(false)
   useEffect(() => { puk.state().then(state => setHasPuk(state.allowed === true)).catch(() => {}) }, [])
   const [history, setHistory] = useState(false)
@@ -30,7 +27,7 @@ export default function MorePage({ onLogout }) {
   return <div className="hub-page space-y-6">
     <h1 className="text-2xl font-bold">Mehr</h1>
     <nav aria-label="Weitere Bereiche" className="rows">{(hasPuk ? [voice, ...areas] : areas).map(row)}</nav>
-    <nav aria-label="Einrichten" className="rows">{extras.filter(item => installed || !item.needsUpdate).map(row)}</nav>
+    <nav aria-label="Einrichten" className="rows">{extras.map(row)}</nav>
     <div className="rows">
       <button onClick={toggle}><HubIcon name={theme === 'dark' ? 'sun' : 'moon'} /><strong>{theme === 'dark' ? 'Helle Ansicht' : 'Dunkle Ansicht'}</strong></button>
       <button onClick={() => setHistory(true)}><HubIcon name="history" /><strong>Was ist neu?</strong></button>
