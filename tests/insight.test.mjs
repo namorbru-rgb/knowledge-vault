@@ -59,7 +59,7 @@ async function setup() {
     create table fh_knowledge_shares(owner_id uuid,recipient_id uuid);
     create table kv_videos(id uuid primary key,user_id uuid,url text,title text,description text,transcript_status text,created_at timestamptz default now());
     create table kv_video_segments(id uuid primary key default gen_random_uuid(),video_id uuid,text text,start_time float8);
-    create table kv_links(id uuid primary key,user_id uuid,url text,title text,description text,main_text text,status text,created_at timestamptz default now());
+    create table kv_links(id uuid primary key,user_id uuid,url text,title text,description text,main_text text,summary text,status text,created_at timestamptz default now());
     insert into auth.users values('${A}'),('${B}'),('${C}');
     insert into fh_members values('${id(90)}','${A}'),('${id(90)}','${B}'),('${id(91)}','${C}');
     insert into fh_knowledge_shares values('${A}','${B}');
@@ -69,7 +69,8 @@ async function setup() {
       ('${id(3)}','${A}','https://youtu.be/abcdefghijk','Neu','','pending',now()-interval '5 minutes'),
       ('${id(4)}','${A}','https://youtu.be/abcdefghijl','Zu frisch','','pending',now());
     insert into kv_video_segments(video_id,text,start_time) values('${id(1)}','mit Ingwer',5),('${id(1)}','Tee',1);
-    insert into kv_links values('${id(5)}','${B}','https://beispiel.ch','Seite','','Inhalt','done',now()-interval '30 days');`)
+    insert into kv_links values('${id(5)}','${B}','https://beispiel.ch','Seite','','Inhalt',null,'done',now()-interval '30 days'),
+      ('${id(6)}','${B}','https://x.com/a/status/12345','Archiviert','',null,'x.com · Linkarchiv · K-16c70c3f · Recherche','done',now()-interval '1 hour');`)
   await db.exec(await readFile(new URL('../supabase/migrations/20261228070000_knowledge_insights.sql', import.meta.url), 'utf8'))
   return db
 }

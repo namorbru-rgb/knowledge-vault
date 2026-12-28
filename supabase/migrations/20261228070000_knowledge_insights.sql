@@ -133,6 +133,8 @@ begin
       select 'link', l.id, l.user_id, l.url, l.title, l.description, l.main_text, l.created_at, false,
         l.status in ('done','error') or l.created_at < now() - interval '1 hour'
       from public.kv_links l
+      -- Aus dem Linkarchiv übernommene Einträge hat der Skill schon ausgewertet.
+      where coalesce(l.summary, '') !~ ' · Linkarchiv · K-'
     )
     select t.*, i.item_id is not null as known from items t
     left join public.kv_insights i on i.item_type = t.type and i.item_id = t.id
