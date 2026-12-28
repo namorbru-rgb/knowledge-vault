@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 const require=createRequire(import.meta.url)
-const {safeVideoUrl,parseWhisper,displayTitle,permanentFailure,ytDlpArgs}
+const {facebookPost,embeddedVideo,safeVideoUrl,parseWhisper,displayTitle,permanentFailure,ytDlpArgs}
   = require('../backend/src/workers/videoWorkerCore.js')
 
 test('Knowledge URLs allow supported public video hosts but reject local/internal endpoints',()=>{
@@ -36,4 +36,16 @@ test('only unsupported hosts and silent videos are permanent failure reasons',()
   assert.equal(permanentFailure('Whisper produced no spoken transcript'),true)
   assert.equal(permanentFailure('Unsupported external video host'),true)
   assert.equal(permanentFailure('Video unavailable HTTP 403'),false)
+})
+
+test('a Facebook share link behind the login page leads to the video named in the public embed',()=>{
+  const login='https://www.facebook.com/login/?next='+encodeURIComponent('https://www.facebook.com/story.php?story_fbid=11&id=22&rdid=x')
+  assert.equal(facebookPost(login),'https://www.facebook.com/22/posts/11/')
+  assert.equal(facebookPost('https://www.facebook.com/reel/33/?rdid=x'),'https://www.facebook.com/reel/33/')
+  assert.equal(facebookPost('https://www.facebook.com/watch/?v=44&rdid=x'),'https://www.facebook.com/watch/?v=44')
+  assert.equal(facebookPost('https://www.facebook.com/login/?next=https%3A%2F%2Fbeispiel.ch%2F'),null)
+  assert.equal(embeddedVideo('{"video_url":"https:\\/\\/www.facebook.com\\/reel\\/33\\/"}'),'https://www.facebook.com/reel/33/')
+  assert.equal(embeddedVideo('{"video_url":"\\/seite\\/videos\\/44\\/"}'),'https://www.facebook.com/seite/videos/44/')
+  assert.equal(embeddedVideo('{"video_url":"https:\\/\\/beispiel.ch\\/reel\\/33\\/"}'),null)
+  assert.equal(embeddedVideo('Dieser Facebook-Beitrag ist nicht mehr verfügbar.'),null)
 })

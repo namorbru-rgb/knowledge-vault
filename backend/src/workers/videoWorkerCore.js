@@ -37,4 +37,18 @@ function ytDlpArgs(url,cookies,action,output){
   if(action==='audio')return [...common,'-x','--audio-format','mp3','--audio-quality','5','-o',output,url];
   throw new Error('Invalid yt-dlp mode');
 }
-module.exports={safeVideoUrl,parseWhisper,displayTitle,permanentFailure,ytDlpArgs};
+/** The post a share link led to, even if Facebook then asked to sign in. */
+function facebookPost(address){
+  let u;try{u=new URL(address);if(u.pathname.startsWith('/login'))u=new URL(u.searchParams.get('next')||'')}catch{return null}
+  if(!/(^|\.)facebook\.com$/i.test(u.hostname)||/^\/(login|share\/|$)/.test(u.pathname))return null;
+  const post=u.searchParams.get('story_fbid'),page=u.searchParams.get('id');
+  if(post&&page)return `https://www.facebook.com/${encodeURIComponent(page)}/posts/${encodeURIComponent(post)}/`;
+  const video=u.searchParams.get('v');
+  return 'https://www.facebook.com'+u.pathname+(video?'?v='+encodeURIComponent(video):'');
+}
+/** Address of the video named in Facebook's public embed; yt-dlp can read that one. */
+function embeddedVideo(html){
+  const path=String(html||'').match(/"video_url":"([^"]*)"/)?.[1]?.replace(/\\\//g,'/').match(/^(?:https:\/\/www\.facebook\.com)?(\/(?:reel|[^/?]+\/videos)\/\d+\/)/)?.[1];
+  return path?'https://www.facebook.com'+path:null;
+}
+module.exports={facebookPost,embeddedVideo,safeVideoUrl,parseWhisper,displayTitle,permanentFailure,ytDlpArgs};

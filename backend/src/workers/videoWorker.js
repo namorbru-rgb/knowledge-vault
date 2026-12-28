@@ -8,7 +8,7 @@ const os=require('node:os');
 const {spawn}=require('node:child_process');
 const axios=require('axios');
 const db=require('../supabase');
-const {safeVideoUrl,parseWhisper,displayTitle,permanentFailure,ytDlpArgs}=require('./videoWorkerCore');
+const {facebookPost,embeddedVideo,safeVideoUrl,parseWhisper,displayTitle,permanentFailure,ytDlpArgs}=require('./videoWorkerCore');
 
 const YTDLP=process.env.YTDLP_PATH||'yt-dlp';
 const WHISPER=process.env.WHISPER_PATH||'whisper';
@@ -45,15 +45,23 @@ function cookiesFile(){
   if(!fs.existsSync(COOKIES))throw new Error('Facebook cookies file configured but missing');
   return COOKIES;
 }
-async function resolveShare(raw){
+async function resolveShare(raw,get=axios.get){
   const u=new URL(raw);
   if(!/(^|\.)facebook\.com$/i.test(u.hostname)||!u.pathname.startsWith('/share/'))return raw;
   try{
-    const response=await axios.get(raw,{timeout:15000,maxRedirects:7,maxContentLength:1200000,
+    const response=await get(raw,{timeout:15000,maxRedirects:7,maxContentLength:1200000,
       validateStatus:code=>code>=200&&code<400,
       headers:{'User-Agent':'Mozilla/5.0'}});
     const redirected=response.request?.res?.responseUrl||raw;
-    return safeVideoUrl(redirected);
+    // A share link leads to a post address or the login page. The public embed names the video itself.
+    const post=facebookPost(redirected);
+    if(post&&!/^\/(reel|[^/]+\/videos)\//.test(new URL(post).pathname)){
+      const embed=await get('https://www.facebook.com/plugins/post.php?show_text=true&width=500&href='+encodeURIComponent(post),
+        {timeout:20000,maxRedirects:0,maxContentLength:3000000,responseType:'text',headers:{'User-Agent':'Mozilla/5.0'}}).catch(()=>null);
+      const video=embeddedVideo(embed?.data);
+      if(video)return safeVideoUrl(video);
+    }
+    return safeVideoUrl(post||redirected);
   }catch{ return raw; }
 }
 async function transcribe(job){
