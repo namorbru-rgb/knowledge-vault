@@ -46,7 +46,7 @@ export function titleOf(item) {
 }
 
 // Signierte Bildadressen gelten einen Tag und werden gemerkt, damit der Browser Bilder nicht neu lädt.
-const KEY = 'kv.previewUrls.3' // Neue Nummer: sucht Bilder nochmals, die früher nicht zu finden waren.
+const KEY = 'kv.previewUrls.4' // Neue Nummer: sucht Bilder nochmals, die früher nicht zu finden waren.
 const DAY = 86400
 let known
 function urls() {
@@ -61,7 +61,7 @@ export function forgetPictures() { forgetShapes(); known = {}; try { localStorag
 export const pictureKey = item => item.preview_path || (item.type === 'photo' && item.mine ? `photo:${item.id}` : item.live_picture ? `live:${item.id}` : null)
 const waiting = new Map()
 /** Wie lange eine fremde Bildadresse gilt: bei Facebook steht es darin (`oe`), sonst eine Woche. Geht sie früher kaputt, holt `forgetPicture` sie neu. */
-const lasts = url => { const until = url.match(/[?&]oe=([0-9a-f]{8})/i)?.[1]; return Math.min(7 * DAY, until ? Math.max(60, parseInt(until, 16) - Date.now() / 1000 - 600) : 7 * DAY) }
+const lasts = url => { const until = url.match(/[?&]oe=([0-9a-f]{8})/i)?.[1]; return Math.min(6 * DAY, until ? Math.max(60, parseInt(until, 16) - Date.now() / 1000 - 600) : 6 * DAY) }
 /** Liefert Adressen zu `pictureKey`. `onPart` meldet Bilder, sobald sie da sind. */
 export async function pictures(keys, onPart) {
   const cache = urls()
@@ -85,8 +85,8 @@ export async function pictures(keys, onPart) {
   })
   for (let i = 0; i < live.length; i += 8) fetchPart(live.slice(i, i + 8), async part => {
     const { data } = await loadPreview(part.map(key => key.slice(5)))
-    // Ohne Bild (z. B. nur nach Anmeldung sichtbar) erst morgen wieder versuchen.
-    for (const row of data?.results || []) store(`live:${row.id}`, row.picture || '', row.picture ? lasts(row.picture) : DAY)
+    // Ohne Bild (z. B. nur nach Anmeldung sichtbar) erst in einer Stunde wieder versuchen.
+    for (const row of data?.results || []) store(`live:${row.id}`, row.picture || '', row.picture ? lasts(row.picture) : 3600)
   })
   const jobs = new Set(wanted.map(key => waiting.get(key)).filter(Boolean))
   if (onPart) { onPart(result()); jobs.forEach(job => job.then(() => onPart(result()))) }

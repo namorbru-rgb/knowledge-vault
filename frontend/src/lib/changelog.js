@@ -5,6 +5,11 @@
 export const changelog = [
   {
     date: '2026-12-28',
+    title: 'Richtige Bilder statt Symbolen',
+    changes: ['Beiträge ohne eigenes Bild oder nur mit einem Logo bekommen ein gezeichnetes Bild passend zum Inhalt'],
+  },
+  {
+    date: '2026-12-28',
     title: 'Das Neueste zuoberst',
     changes: ['Wissen ist nach dem angezeigten Datum sortiert, von neu nach alt; Einträge ohne Datum stehen am Schluss'],
   },

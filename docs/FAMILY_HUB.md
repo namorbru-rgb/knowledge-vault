@@ -104,7 +104,12 @@ needs her chosen address. Children remain profiles under a caregiver, without lo
 - Facebook sends many public posts to its login page. `knowledge-inbox` then reads the public
   embed (`plugins/post.php`) of the post the share link leads to. No Facebook login is used.
 - Every tile shows a picture: the page's own one in its own proportions (measured once, `lib/pictureShape.js`),
-  the still of a YouTube video, or a drawn cover chosen by subject (`lib/cover.js`). X offers no public pictures.
+  the still of a YouTube video, or a picture drawn for its title. X offers no public pictures.
+- `knowledge-inbox` draws those (`illustrate.mjs`, OpenRouter, under one US cent each) when a page has no picture
+  or only a logo on an empty background, and keeps them in `kv-media` at `<owner>/previews/<entry>`. New entries get
+  theirs by themselves, at most 60 a day per person (claims in `<owner>/preview-claims`), and `kv-previews` takes them over once the library migration runs; `{"action":"illustrate","ids":[…]}` with the cron secret draws
+  older ones (`dry` only tells, `force` draws again). Only the title leaves the project.
+- Until a picture exists, or without a title, a cover chosen by subject (`lib/cover.js`) fills the tile.
 - Preview pictures from Facebook expire, so `knowledge-inbox` stores a copy in the
   private bucket `kv-previews` (`<owner>/<type>/<entry>`). Saving fetches it at once;
   the cron job `family-hub-previews` retries missing ones, at most five times each.
