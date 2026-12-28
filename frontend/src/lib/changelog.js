@@ -9,6 +9,7 @@ export const changelog = [
     changes: [
       'Der Kurzbefehl «Merken» entsteht jetzt aus einem Text, den du nur einsetzt',
       'Ein Bild zeigt, wie der fertige Kurzbefehl aussehen muss',
+      'Was du über «Teilen» merkst, erscheint im Wissen, sobald du zum Family Hub zurückkommst',
     ],
   },
   {
