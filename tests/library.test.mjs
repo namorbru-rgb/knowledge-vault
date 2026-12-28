@@ -191,12 +191,18 @@ test('sharing from the iPhone: every source lands with the person whose key it i
   assert.equal((await capture(store(tables), inbox)).status, 401)
   assert.equal(tables.kv_videos.length + tables.kv_links.length, before)
 })
+test('a sharing key never matches the bare hashes that the older backend accepts for reading', async () => {
+  assert.match(await keyHash(keyA), /^capture:[0-9a-f]{64}$/)
+  assert.match(await readFile(new URL('../backend/src/auth.js', import.meta.url), 'utf8'), /createHash\('sha256'\)\.update\(apiKey\)\.digest\('hex'\)/)
+})
 test('shared text is read however the iPhone encodes it', () => {
   for (const [sent, link] of [
     ['https%3A%2F%2Fyoutu.be%2Fabc%3Fsi%3D1%26t%3D5', 'https://youtu.be/abc?si=1&t=5'],
     ['Schau%20mal:%20https://x.com/a/status/1?s=46%0AToll', 'https://x.com/a/status/1?s=46'],
     ['https://beispiel.ch/suche?u=1&k=2', 'https://beispiel.ch/suche?u=1&k=2'],
     ['https://beispiel.ch/caf%C3%A9', 'https://beispiel.ch/caf%C3%A9'],
+    ['https://beispiel.ch/Mein%20Dokument.pdf?q=a%20b', 'https://beispiel.ch/Mein%20Dokument.pdf?q=a%20b'],
+    ['https%3A%2F%2Fbeispiel.ch%2FMein%2520Dokument.pdf', 'https://beispiel.ch/Mein%20Dokument.pdf'],
   ]) assert.deepEqual(readRequest(`${inbox}?k=${keyA}&u=${sent}`), { key: keyA, link })
 })
 test('a post on X gets author and text, and links are compared the same everywhere', async () => {

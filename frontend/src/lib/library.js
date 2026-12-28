@@ -156,7 +156,7 @@ export async function forget(item) {
 }
 
 // Persönlicher Schlüssel für das Teilen vom iPhone: er kann nur hinzufügen, nie lesen.
-// Gespeichert ist nur sein Hash; «capture:» davor hält ihn von alten Lese-Schlüsseln getrennt.
+// Gespeichert ist nur sein Hash, mit «capture:» davor: so gilt er nie als alter Lese-Schlüssel.
 const SHARE = 'Teilen vom iPhone'
 export const shareKeys = {
   exists: async () => {
@@ -167,8 +167,8 @@ export const shareKeys = {
   create: async () => {
     const bytes = crypto.getRandomValues(new Uint8Array(32))
     const key = `merk_${btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '')}`
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`capture:${key}`))
-    const key_hash = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('')
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key))
+    const key_hash = 'capture:' + [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('')
     const { data: { user } } = await sb.auth.getUser()
     const { error } = await sb.from('kv_api_keys').insert({ key_hash, name: SHARE, user_id: user?.id })
     if (error) throw new Error('Die Einrichtung konnte nicht gestartet werden. Bitte nochmals versuchen.')

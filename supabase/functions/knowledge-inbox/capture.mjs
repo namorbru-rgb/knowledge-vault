@@ -9,8 +9,9 @@ async function sha256(text) {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
   return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('')
 }
-/** The prefix keeps a sharing key from ever passing as a legacy API key, which could read. */
-export const keyHash = key => sha256(`capture:${key}`)
+/** Stored with a word in front: the older backend looks up bare SHA-256 values in the same
+ *  table and grants reading, so no input there can ever match a sharing key. */
+export const keyHash = async key => `capture:${await sha256(key)}`
 
 /** Same content, other share parameters: counts as the same entry (as in frontend/src/lib/urlKey.js). */
 export function urlKey(url) {
@@ -24,7 +25,9 @@ export function readRequest(address) {
   const at = query.search(/(^|&)u=/)
   const key = new URLSearchParams(at < 0 ? query : query.slice(0, at)).get('k') || ''
   const raw = at < 0 ? '' : query.slice(query.indexOf('u=', at) + 2)
-  if (/^https?:\/\//i.test(raw) && !/%(20|0a|0d)|\+https?:/i.test(raw)) return { key, link: findUrl(raw) }
+  // A readable address keeps its own escapes such as %20; only a line break ends it.
+  const plain = raw.search(/https?:\/\//i)
+  if (plain >= 0) return { key, link: findUrl(raw.slice(plain).split(/%0[ad]/i)[0]) }
   let text = raw
   try { text = decodeURIComponent(raw) } catch { /* keep it as it came */ }
   return { key, link: findUrl(text) }
