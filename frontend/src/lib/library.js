@@ -185,6 +185,12 @@ export const shareKeys = {
 const listeners = new Set()
 export const onLibraryChange = fn => { listeners.add(fn); return () => listeners.delete(fn) }
 export const libraryChanged = () => { before.reset(); listeners.forEach(fn => fn()) }
+/** Meldet die Rückkehr zur App: in der Zwischenzeit kann über «Teilen» etwas dazugekommen sein. */
+export function onLibraryReturn(fn) {
+  const back = () => { if (document.visibilityState === 'visible') { before.reset(); fn() } }
+  document.addEventListener('visibilitychange', back)
+  return () => document.removeEventListener('visibilitychange', back)
+}
 
 /** Beim Wechsel des Kontos darf nichts vom vorherigen sichtbar bleiben. */
 export let accountEpoch = 0

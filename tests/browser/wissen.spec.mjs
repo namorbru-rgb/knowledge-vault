@@ -150,13 +150,22 @@ test('sharing, iPhone setup, dark view and logout live under Mehr', async ({ pag
   await shot(page, 'mehr')
   await page.getByRole('link', { name: /Direkt teilen/ }).click()
   await page.getByRole('button', { name: 'Einrichtung starten' }).click()
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.getByRole('button', { name: 'Bauplan kopieren' }).click()
+  await expect(page.getByRole('button', { name: 'Kopiert' })).toBeVisible()
+  const plan = await page.evaluate(() => navigator.clipboard.readText())
+  await expect(page.getByRole('group', { name: 'So sieht der fertige Kurzbefehl aus' })).toContainText('Kurzbefehleingabe')
+  await page.screenshot({ path: 'test-results/teilen.png', fullPage: true, animations: 'disabled' })
+  await page.getByText('Von Hand einrichten').click()
   const address = await page.locator('code').innerText()
+  // The address stands alone on its line, so nothing sticks to its end.
+  expect(plan.split('\n')).toContain(address)
   expect(address).toMatch(/\/functions\/v1\/knowledge-inbox\?k=merk_[A-Za-z0-9_-]{43}&u=$/)
   // The server must recognise exactly this key, and only its hash is stored.
   expect(state.writes[0].body).toMatchObject({ key_hash: await keyHash(address.match(/merk_[\w-]+/)[0]), user_id: me })
   expect(JSON.stringify(state.writes[0].body)).not.toContain('merk_')
   await expect(page.getByRole('link', { name: 'Kurzbefehle öffnen' })).toHaveAttribute('href', 'shortcuts://create-shortcut')
-  await page.screenshot({ path: 'test-results/teilen.png', fullPage: true, animations: 'disabled' })
+  await page.screenshot({ path: 'test-results/teilen-hand.png', fullPage: true, animations: 'disabled' })
   page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', { name: 'Teilen ausschalten' }).click()
   await expect(page.getByRole('button', { name: 'Einrichtung starten' })).toBeVisible()
@@ -210,6 +219,32 @@ test('installed on an iPhone nothing sits under the status bar or home indicator
   await page.locator('.app-add').click()
   // The sheet slides in first.
   await expect.poll(async () => { const save = await box(page.getByRole('dialog').getByRole('button', { name: 'Merken', exact: true })); return save.y + save.height }).toBeLessThanOrEqual(844 - 34)
+})
+
+for (const migrated of [true, false]) test(`something shared meanwhile shows up on return, ${migrated ? 'with' : 'without'} the migration`, async ({ page }) => {
+  const state = world()
+  let offline = false
+  await backend(page, (path, method, body, url) => {
+    if (offline && /kv_library|fh_knowledge_feed/.test(path)) { offline = false; return { refused: 'Offline' } }
+    if (!migrated && /\/rpc\/kv_library/.test(path)) return { missing: true }
+    if (path === '/functions/v1/knowledge-inbox') return { results: [] }
+    if (path === '/rest/v1/rpc/fh_knowledge_feed') return body.p_offset ? [] : state.items.map(i => ({ record_id: i.id, record_type: i.type, record_owner: me, owner_name: 'Mara', mine: true, title: i.title || i.url, summary: '', link_url: i.url, created_at: i.created_at }))
+    return state.answer(path, method, body, url)
+  })
+  const back = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  const share = (n, title) => state.items.unshift({ type: 'link', id: id(n), title, excerpt: null, url: `https://x.com/synthetic/status/${n}`, preview_path: null, topics: [], created_at: `2026-12-28T10:00:${n}Z`, mine: true, owner_name: 'Mara' })
+  await login(page)
+  await expect(page.locator('.tile')).toHaveCount(8)
+  share(40, 'Eben geteilt')
+  offline = true // The first request after waking up often fails.
+  await back()
+  await expect(page.locator('.tile').first()).toContainText('Eben geteilt')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.locator('.tile', { hasText: 'Lavendelsalbe' }).click()
+  share(41, 'Danach geteilt')
+  await back()
+  await page.getByRole('button', { name: 'Zurück' }).click()
+  await expect(page.locator('.tile').first()).toContainText('Danach geteilt')
 })
 
 test('the app also works before the library migration is installed', async ({ page }) => {
