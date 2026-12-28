@@ -1,9 +1,10 @@
-import { Routes, Route, Navigate, useParams } from 'react-router-dom'
+import { Routes, Route, Navigate, useParams, useLocation } from 'react-router-dom'
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from './lib/supabase'
 import { setAuthToken } from './lib/api'
 import { disablePush } from './lib/push'
 import { accountChanged, forgetPictures } from './lib/library'
+import SaveProject from './pages/SaveProject'
 import WissenPage from './pages/WissenPage'
 import WissenItemPage from './pages/WissenItemPage'
 import MorePage from './pages/MorePage'
@@ -27,6 +28,7 @@ import KnowledgeOAuthAuthorize from './pages/KnowledgeOAuthAuthorize'
 function OldVideo() { return <Navigate to={`/wissen/video/${useParams().id}`} replace /> }
 
 export default function App() {
+  const location=useLocation()
   const [session, setSession] = useState(null)
   const [loading, setLoading] = useState(true)
   const [authError, setAuthError] = useState('')
@@ -91,6 +93,8 @@ export default function App() {
   if (recovery) return <main className="hub-page"><PasswordSettings onDone={()=>setRecovery(false)}/></main>
   if (renewal === 'checking') return <div className="min-h-screen bg-app flex items-center justify-center"><div className="text-muted text-lg">Prüfe Anmeldung…</div></div>
   if (renewal === 'required') return <OwnPasswordRenewal onDone={()=>setRenewal('idle')} />
+
+  if (location.hash.startsWith('#fundstueck=')) return renewal==='idle' ? <p>Prüfe Anmeldung …</p> : <SaveProject key={session.user.id} />
 
   async function logout() {
     try { await disablePush() } catch {}
