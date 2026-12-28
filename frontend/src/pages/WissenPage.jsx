@@ -79,14 +79,14 @@ export default function WissenPage() {
   const closeMenu = useCallback(() => setMenu(null), [])
   const [loading, setLoading] = useState(!start)
   const [error, setError] = useState('')
-  const run = useRef(0), first = useRef(true), more = useRef(null), loadingMore = useRef(false)
+  const run = useRef(0), asked = useRef(null), reading = useRef(false), more = useRef(null), loadingMore = useRef(false)
   const columns = useColumns()
   const state = useRef(null)
   state.current = { query, topic, owner, people, result }
 
   const fetchList = useCallback(async (text, chosen, person) => {
     const ticket = ++run.current
-    setLoading(true); setError('')
+    setLoading(true); setError(''); reading.current = false
     try {
       const data = await library.list({ query: text, topic: chosen, owner: person })
       if (ticket === run.current) { setResult({ ...empty, ...data }); setShownQuery(text) }
@@ -98,9 +98,11 @@ export default function WissenPage() {
   const refresh = useCallback(async (retry = true) => {
     const ticket = run.current
     const { query: text, topic: chosen, owner: person } = state.current
+    reading.current = true
     try {
       const data = await library.list({ query: text, topic: chosen, owner: person })
       if (ticket !== run.current) return
+      reading.current = false
       setResult(old => {
         const fresh = new Set(data.items.map(item => item.id))
         // Nur anhängen, wenn beides aneinander anschliesst; sonst fehlte etwas dazwischen.
@@ -110,16 +112,33 @@ export default function WissenPage() {
       setError('')
     } catch { if (retry) setTimeout(() => { if (ticket === run.current) refresh(false) }, 2000) } // Das Netz ist nach dem Aufwachen oft noch nicht da.
   }, [])
-  // Nur die eine Karte nachführen: die Liste bleibt an ihrem Platz, auch weit unten.
-  const edited = useCallback((item, patch) => {
+  // Nach dem Bearbeiten: die Karte sofort nachführen, dann alles bisher Geladene neu lesen. Der Ort bleibt.
+  const edited = useCallback(async (item, patch) => {
     setResult(old => ({ ...old, items: old.items.flatMap(other => other.id !== item.id ? [other] : patch ? [{ ...other, ...patch }] : []) }))
-    refresh()
-  }, [refresh])
+    const ticket = ++run.current
+    setLoading(false); reading.current = true
+    const { query: text, topic: chosen, owner: person, result: { items: { length: shown } } } = state.current
+    try {
+      let head, data, items = []
+      do {
+        data = await library.list({ query: text, topic: chosen, owner: person, offset: items.length })
+        if (ticket !== run.current) return
+        head ??= data
+        items = [...items, ...data.items]
+      } while (data.has_more && data.items.length && items.length < shown)
+      reading.current = false
+      setResult({ ...empty, ...head, has_more: data.has_more, items: [...new Map(items.map(entry => [entry.id, entry])).values()] })
+      setShownQuery(text)
+    } catch (e) { if (ticket === run.current) setError(e.message) }
+  }, [])
 
   useEffect(() => { if (new URLSearchParams(window.location.search).get('open') === 'health') navigate('/health', { replace: true, state: { reminder: true } }) }, [navigate])
   useEffect(() => {
-    if (first.current) {
-      first.current = false
+    // Ein zweiter Lauf mit derselben Auswahl (StrictMode) ist keine Änderung und darf nicht nach oben springen.
+    const wish = JSON.stringify([query, topic, owner]), before = asked.current
+    asked.current = wish
+    if (before === wish) return
+    if (before === null) {
       if (start) { requestAnimationFrame(() => window.scrollTo(0, start.scroll)); if (start.stale) fetchList(query, topic, owner); else if (start.returned) refresh(); return }
       fetchList(query, topic, owner); return
     }
@@ -142,7 +161,8 @@ export default function WissenPage() {
     let scroll = window.scrollY
     const note = () => { if (window.location.pathname.replace(/\/$/, '') === '/knowledge-vault') scroll = window.scrollY }
     window.addEventListener('scroll', note, { passive: true })
-    return () => { window.removeEventListener('scroll', note); remembered = state.current.result.items.length || state.current.owner ? { ...state.current, scroll, epoch } : null }
+    // `returned`: ein abgebrochenes Auffrischen holt die Rückkehr nach.
+    return () => { window.removeEventListener('scroll', note); remembered = state.current.result.items.length || state.current.owner ? { ...state.current, scroll, epoch, returned: reading.current } : null }
   }, [])
 
   const loadMore = useCallback(async () => {

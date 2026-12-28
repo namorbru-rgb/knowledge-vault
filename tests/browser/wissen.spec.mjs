@@ -351,6 +351,34 @@ test.describe('by finger', () => {
   })
 })
 
+test('an entry that no longer matches leaves long search results, the rest and the place stay', async ({ page }) => {
+  const state = world()
+  state.items = Array.from({ length: 45 }, (_, n) => ({ ...sample[6], id: id(100 + n), title: `Salbe Nummer ${n}`, url: `https://www.facebook.com/share/r/viele${n}/`, preview_path: null }))
+  await backend(page, (path, method, body, url) => {
+    const result = state.answer(path, method, body, url)
+    if (path === '/rest/v1/rpc/kv_library') return { ...result, items: result.items.slice(body.p_offset, body.p_offset + 30), has_more: result.items.length > body.p_offset + 30 }
+    if (method === 'PATCH') Object.assign(state.items.find(item => url.searchParams.get('id') === `eq.${item.id}`), body)
+    return result
+  })
+  await login(page)
+  await page.getByRole('searchbox').fill('Salbe')
+  await expect(page.getByRole('status')).toContainText('45 Treffer')
+  const tiles = page.locator('.tile')
+  await expect(async () => { await tiles.last().scrollIntoViewIfNeeded(); await expect(tiles).toHaveCount(45, { timeout: 200 }) }).toPass()
+  const tile = tiles.filter({ hasText: /Nummer 40/ })
+  await tile.scrollIntoViewIfNeeded()
+  const place = await page.evaluate(() => scrollY)
+  expect(place).toBeGreaterThan(500)
+  await tile.click({ button: 'right' })
+  await page.getByRole('button', { name: 'Bearbeiten' }).click()
+  await page.getByLabel('Titel').fill('Etwas anderes')
+  await page.getByRole('button', { name: 'Speichern' }).click()
+  await expect(tiles).toHaveCount(44)
+  await expect(page.getByText('Etwas anderes')).toHaveCount(0)
+  await expect(page.getByRole('status')).toContainText('44 Treffer')
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(place - 400)
+})
+
 test('the app also works before the library migration is installed', async ({ page }) => {
   const state = world(), asked = []
   const rows = state.items.map(i => ({ record_id: i.id, record_type: i.type, record_owner: i.type === 'link' ? other : me, owner_name: i.type === 'link' ? 'Tom' : 'Mara', mine: i.type !== 'link',
