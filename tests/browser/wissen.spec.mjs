@@ -247,6 +247,21 @@ for (const migrated of [true, false]) test(`something shared meanwhile shows up 
   await expect(page.locator('.tile').first()).toContainText('Danach geteilt')
 })
 
+test('every tile shows when it was saved, archived links their own date', async ({ page }) => {
+  const state = world()
+  state.items[2] = { ...state.items[2], type: 'link', url: 'https://beispiel.ch/a', title: '13.12.2026 · Werkbank selber bauen', excerpt: 'beispiel.ch · Linkarchiv · K-1234abcd · Gesendet am 13.12.2026' }
+  state.items[4] = { ...state.items[4], preview_path: null, excerpt: 'Facebook · Linkarchiv · K-1234abce · Versanddatum offen' }
+  await backend(page, state.answer)
+  await login(page)
+  const meta = text => page.locator('.tile', { hasText: text }).locator('.tile-meta')
+  await expect(meta('Kartoffelbrot')).toHaveText('20.12.2026 · Mara')
+  await expect(meta('Werkbank')).toHaveText('13.12.2026 · beispiel.ch · Mara')
+  await expect(meta('Kastanien')).toHaveText('Datum offen · bastelseite.example.com · Mara')
+  await expect(page.locator('.tile h3', { hasText: 'Werkbank' })).toHaveText('Werkbank selber bauen')
+  await expect(page.getByText('Linkarchiv')).toHaveCount(0)
+  await shot(page, 'wissen-datum')
+})
+
 test('the app also works before the library migration is installed', async ({ page }) => {
   const state = world(), asked = []
   const rows = state.items.map(i => ({ record_id: i.id, record_type: i.type, record_owner: i.type === 'link' ? other : me, owner_name: i.type === 'link' ? 'Tom' : 'Mara', mine: i.type !== 'link',

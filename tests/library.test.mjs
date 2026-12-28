@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { PGlite } from '@electric-sql/pglite'
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm'
-import { cleanTitle, fetchPreview, findUrl, kindOf, publicUrl, readPreview } from '../supabase/functions/knowledge-inbox/preview.mjs'
+import { cleanTitle, facebookPost, fetchPreview, findUrl, kindOf, publicUrl, readEmbed, readPreview } from '../supabase/functions/knowledge-inbox/preview.mjs'
 
 const A = '00000000-0000-4000-8000-000000000001', B = '00000000-0000-4000-8000-000000000002', C = '00000000-0000-4000-8000-000000000003'
 const V = n => `00000000-0000-4000-8000-0000000001${String(n).padStart(2, '0')}`
@@ -137,6 +137,25 @@ test('preview reader decodes, cleans and refuses private addresses', async () =>
   assert.equal(ok.picture.type, 'image/jpeg')
 })
 
+test('a Facebook post behind the login page is read from its public embed', async () => {
+  const embed = `<body><img class="s img" src="https://scontent.xx.fbcdn.net/v/t39.30808-1/1_n.jpg?stp=cp0_dst-jpg_s50x50_tt6&amp;oe=6B37CAAE" alt="" aria-label="Garten Muster" role="img" />
+    <img class="img" src="https://static.xx.fbcdn.net/rsrc.php/y.webp"/><img class="img" src="https://scontent.xx.fbcdn.net/v/t51.1-15/2_n.jpg?stp=dst-jpg_p403x403_tt6&amp;oe=6B37E1CE" alt="" />
+    <div data-testid="post_message" class="userContent" data-ft="&#123;&quot;tn&quot;&#125;"><div><p>Tomaten &amp; Basilikum <a href="/hashtag/x">#garten</a></p><p> D<span class="text_exposed_hide">...</span><span class="text_exposed_show">er zweite Absatz.</span></p><span class="text_exposed_hide"> <span class="text_exposed_link"><a>Mehr ansehen</a></span></span></div></div><table>447</table>`
+  const asked = [], jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1])
+  const page = text => new Response(text, { headers: { 'content-type': 'text/html' } })
+  const post = await fetchPreview('https://www.facebook.com/share/p/abc/?mibextid=x', async url => {
+    asked.push(url)
+    if (url.includes('/share/')) return new Response(null, { status: 302, headers: { location: 'https://www.facebook.com/login/?next=' + encodeURIComponent('https://www.facebook.com/story.php?story_fbid=11&id=22&rdid=x') } })
+    return url.includes('/login/') ? page('<title>Bei Facebook anmelden</title>') : url.includes('/plugins/') ? page(embed) : new Response(jpeg)
+  })
+  assert.deepEqual([post.title, post.description, post.picture?.type], ['Tomaten & Basilikum', 'Tomaten & Basilikum #garten\n\nDer zweite Absatz.', 'image/jpeg'])
+  assert.equal(new URL(asked[2]).searchParams.get('href'), 'https://www.facebook.com/22/posts/11/')
+  assert.match(post.image, /2_n\.jpg\?stp=dst-jpg_p403x403_tt6&oe=6B37E1CE$/)
+  assert.deepEqual(readEmbed('<title>Facebook</title>Dieser Facebook-Beitrag ist nicht mehr verfügbar.'), { image: null, title: null, description: null })
+  assert.equal(facebookPost('https://www.facebook.com/reel/1/?fs=e&rdid=x'), 'https://www.facebook.com/reel/1/')
+  assert.equal(facebookPost('https://www.facebook.com/login/'), null)
+  assert.equal(facebookPost('https://www.facebook.com/login/?next=https%3A%2F%2Fbeispiel.ch%2F'), null)
+})
 test('app and server sort links the same way', async () => {
   const source = await readFile(new URL('../frontend/src/lib/library.js', import.meta.url), 'utf8')
   const start = source.indexOf('const VIDEO'), end = source.indexOf('/** Speichert einen Link')

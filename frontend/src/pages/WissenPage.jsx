@@ -4,7 +4,7 @@ import HubIcon from '../components/HubIcon'
 import Highlight from '../components/Highlight'
 import AiPrompt from '../components/AiPrompt'
 import { family } from '../lib/family'
-import { library, accountEpoch, onLibraryChange, onLibraryReturn, pictureKey, pictures, sourceName, titleOf, topicHue } from '../lib/library'
+import { library, accountEpoch, archiveLine, onLibraryChange, onLibraryReturn, pictureKey, pictures, savedOn, sourceName, titleOf, topicHue } from '../lib/library'
 
 // Merkt sich Suche, Ergebnisse und Position, damit «Zurück» am selben Ort landet.
 let remembered = null
@@ -28,9 +28,11 @@ async function loadPeople() {
 
 function Tile({ item, image, query }) {
   const [broken, setBroken] = useState(false)
-  const title = titleOf(item)
+  const date = savedOn(item), archived = archiveLine(item)
+  // Das Datum steht unten auf der Karte, im Titel des Linkarchivs braucht es keines.
+  const title = archived ? titleOf(item).replace(/^[\d.+ ]*\d{4} · /, '') : titleOf(item)
   const picture = image && !broken
-  const meta = [item.type === 'note' ? 'Notiz' : item.type === 'photo' ? 'Foto' : sourceName(item.url), item.owner_name].filter(Boolean).join(' · ')
+  const meta = [date, item.type === 'note' ? 'Notiz' : item.type === 'photo' ? 'Foto' : sourceName(item.url), item.owner_name].filter(Boolean).join(' · ')
   const spoken = item.spoken && <p className="tile-spoken">Im Video gesagt: «<Highlight text={item.spoken.text} query={query} />»</p>
   return <Link className="tile" to={`/wissen/${item.type}/${item.id}${query ? `?q=${encodeURIComponent(query)}` : ''}`}>
     {picture ? <>
@@ -38,10 +40,10 @@ function Tile({ item, image, query }) {
         <img src={image} alt="" loading="lazy" onError={() => setBroken(true)} />
         {item.type === 'video' && <span className="tile-play"><svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2 0.500v11l9-5.500z" /></svg></span>}
       </div>
-      <div className="tile-body"><h3><Highlight text={title} query={query} /></h3>{item.owner_name && <p className="tile-meta mt-1">{item.owner_name}</p>}{spoken}</div>
+      <div className="tile-body"><h3><Highlight text={title} query={query} /></h3><p className="tile-meta mt-1">{[date, item.owner_name].filter(Boolean).join(' · ')}</p>{spoken}</div>
     </> : <div className="tile-text" style={{ '--h': topicHue(item.topics) }}>
       <h3><Highlight text={title} query={query} /></h3>
-      {item.excerpt && item.excerpt.trim() !== title && !spoken && <p><Highlight text={item.excerpt} query={query} /></p>}
+      {item.excerpt && !archived && item.excerpt.trim() !== title && !spoken && <p><Highlight text={item.excerpt} query={query} /></p>}
       {spoken}
       <span className="tile-meta">{meta}</span>
     </div>}
