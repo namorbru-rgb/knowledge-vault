@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { density, drawPicture, isPlain, picturePrompt, pictureTitle, sizeOf } from '../supabase/functions/knowledge-inbox/illustrate.mjs'
+import { claimed, density, drawPicture, isPlain, picturePrompt, pictureTitle, sizeOf } from '../supabase/functions/knowledge-inbox/illustrate.mjs'
 
 const png = (w, h, length) => { const b = new Uint8Array(length); b.set([0x89, 0x50, 0x4e, 0x47]); new DataView(b.buffer).setUint32(16, w); new DataView(b.buffer).setUint32(20, h); return b }
 test('a drawn picture gets the bare title and no address', () => {
@@ -23,4 +23,24 @@ test('drawing reports the cost, and a refusal without throwing', async () => {
   assert.equal(made.cost, .01); assert.equal(made.bytes.length, 4)
   assert.match(sent.prompt, /Brot backen/)
   assert.equal((await drawPicture({ title: 'x', id: '1', key: 'synthetic', fetcher: answer(402, { error: 'limit' }) })).failed, 402)
+})
+
+test('new pictures are drawn once per entry and within the daily limit, also side by side', async () => {
+  const files = new Map()
+  const store = {
+    upload: async path => { await null; if (files.has(path)) return { error: { message: 'exists' } }; files.set(path, new Date().toISOString()); return { error: null } },
+    list: async (folder, { limit }) => { await null; return { data: [...files].filter(([path]) => path.startsWith(`${folder}/`)).map(([name, created_at]) => ({ name, created_at })).slice(-limit) } },
+    remove: async paths => { paths.forEach(path => files.delete(path)) },
+  }
+  let paid = 0
+  const draw = async () => { paid++; return { bytes: new Uint8Array(1) } }
+  const row = id => ({ user_id: 'mara', id })
+  await Promise.all([claimed(store, row('a'), draw), claimed(store, row('a'), draw)])
+  assert.equal(paid, 1)
+  for (let n = 0; n < 57; n++) files.set(`mara/preview-claims/alt${n}`, new Date(Date.now() - 1000).toISOString())
+  await Promise.all(Array.from({ length: 8 }, (_, n) => claimed(store, row(`neu${n}`), draw)))
+  assert.ok(paid <= 1 + 2, `${paid} paid`)
+  // Someone else has their own limit; a failure can be tried again.
+  assert.equal(await claimed(store, { user_id: 'ben', id: 'x' }, async () => ({ failed: 500 })), undefined)
+  assert.ok(await claimed(store, { user_id: 'ben', id: 'x' }, draw))
 })

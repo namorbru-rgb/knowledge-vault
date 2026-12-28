@@ -107,7 +107,7 @@ needs her chosen address. Children remain profiles under a caregiver, without lo
   the still of a YouTube video, or a picture drawn for its title. X offers no public pictures.
 - `knowledge-inbox` draws those (`illustrate.mjs`, OpenRouter, under one US cent each) when a page has no picture
   or only a logo on an empty background, and keeps them in `kv-media` at `<owner>/previews/<entry>`. New entries get
-  theirs by themselves, at most 60 a day per person; `{"action":"illustrate","ids":[…]}` with the cron secret draws
+  theirs by themselves, at most 60 a day per person (claims in `<owner>/preview-claims`), and `kv-previews` takes them over once the library migration runs; `{"action":"illustrate","ids":[…]}` with the cron secret draws
   older ones (`dry` only tells, `force` draws again). Only the title leaves the project.
 - Until a picture exists, or without a title, a cover chosen by subject (`lib/cover.js`) fills the tile.
 - Preview pictures from Facebook expire, so `knowledge-inbox` stores a copy in the

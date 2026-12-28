@@ -5,7 +5,7 @@
 //   GET      sharing key      – add one link from the iPhone share sheet (write-only key)
 import { createClient } from 'npm:@supabase/supabase-js@2.117.3'
 import { capture } from './capture.mjs'
-import { density, drawPicture, isPlain, pictureTitle } from './illustrate.mjs'
+import { claimed, density, drawPicture, isPlain, pictureTitle } from './illustrate.mjs'
 import { fetchPreview, isFacebook, isPost } from './preview.mjs'
 
 const base = Deno.env.get('SUPABASE_URL')!
@@ -23,14 +23,24 @@ async function sha256(text: string) {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
   return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('')
 }
+async function keep(entry: Entry, picture: { bytes: Uint8Array; type: string }) {
+  const target = `${entry.user_id}/${entry.type}/${entry.id}`
+  const { error } = await service.storage.from('kv-previews').upload(target, picture.bytes, { contentType: picture.type, upsert: true, cacheControl: '31536000' })
+  return error ? null : target
+}
 async function complete(entry: Entry) {
   const found = await fetchPreview(entry.url)
-  let path: string | null = null
-  if (found.picture) {
-    const target = `${entry.user_id}/${entry.type}/${entry.id}`
-    const { error } = await service.storage.from('kv-previews').upload(target, found.picture.bytes, { contentType: found.picture.type, upsert: true, cacheControl: '31536000' })
-    if (!error) path = target
+  const row = (await readRows([entry.id])).find(one => one.video === (entry.type === 'video'))
+  let picture: { bytes: Uint8Array; type: string } | null = found.picture
+  if (row && (!picture || looksEmpty(row, picture.bytes))) {
+    const { data } = await service.storage.from('kv-media').download(drawnPath(row))
+    if (data) picture = { bytes: new Uint8Array(await data.arrayBuffer()), type: data.type }
+    else runLater(drawNew(titled(row, found.title)).then(async made => {
+      const path = made && await keep(entry, made)
+      if (path) await service.rpc('kv_preview_save', { p_type: entry.type, p_id: entry.id, p_path: path, p_title: null, p_description: null })
+    }))
   }
+  const path = picture ? await keep(entry, picture) : null
   if (path || found.title || found.description) {
     const { error } = await service.rpc('kv_preview_save', { p_type: entry.type, p_id: entry.id, p_path: path, p_title: found.title, p_description: found.description })
     if (error) return 'failed'
@@ -69,9 +79,16 @@ async function drawnPictures(rows: Row[], seconds: number) {
   const { data } = await service.storage.from('kv-media').createSignedUrls(rows.map(drawnPath), seconds)
   return new Map((data || []).flatMap((entry, i) => (entry.signedUrl && !entry.error ? [[rows[i].id, entry.signedUrl] as [string, string]] : [])))
 }
+const titled = (row: Row, title: string | null) => ({ ...row, title: row.title && row.title !== row.url ? row.title : title })
 const needsNoLookup = (row: Row) => isPost(row.url) && !!row.title && row.title !== row.url && !PLACEHOLDER.test(row.title)
 /** Only a logo or a line of text on an empty background. A picture from a Facebook post is always content. */
 const looksEmpty = (row: Row, bytes: Uint8Array) => !isFacebook(row.url) && isPlain(bytes)
+async function draw(row: Row, how: { model?: string; options?: Record<string, unknown> } = {}) {
+  const made = await drawPicture({ title: row.title, id: row.id, key: aiKey, model: how.model, options: how.options }).catch(problem => ({ failed: 0, reason: String(problem) }))
+  if (!('bytes' in made)) return made
+  const { error } = await service.storage.from('kv-media').upload(drawnPath(row), made.bytes, { contentType: made.type, upsert: true, cacheControl: '31536000' })
+  return error ? { failed: 500, reason: 'not stored' } : made
+}
 /** Draws what has no picture of its own, or only a logo on an empty background. `dry` only tells. */
 async function illustrate(rows: Row[], how: { dry?: boolean; force?: boolean; model?: string; options?: Record<string, unknown> } = {}) {
   const drawn = how.force ? new Map() : await drawnPictures(rows, 600)
@@ -81,18 +98,15 @@ async function illustrate(rows: Row[], how: { dry?: boolean; force?: boolean; mo
     if (own && !looksEmpty(row, own.bytes) && !how.force) return { id: row.id, status: 'own', density: density(own.bytes) }
     if (!pictureTitle(row.title)) return { id: row.id, status: 'untitled' }
     if (how.dry) return { id: row.id, status: own ? 'plain' : 'missing', density: own && density(own.bytes) }
-    const made = await drawPicture({ title: row.title, id: row.id, key: aiKey, model: how.model, options: how.options }).catch(problem => ({ failed: 0, reason: String(problem) }))
-    if (!('bytes' in made)) return { id: row.id, status: 'failed', ...made }
-    const { error } = await service.storage.from('kv-media').upload(drawnPath(row), made.bytes, { contentType: made.type, upsert: true, cacheControl: '31536000' })
-    return { id: row.id, status: error ? 'failed' : 'drawn', cost: made.cost, size: made.bytes.length }
+    const made = await draw(row, how)
+    return 'bytes' in made ? { id: row.id, status: 'drawn', cost: made.cost, size: made.bytes.length } : { id: row.id, status: 'failed', ...made }
   }))
 }
-/** New entries without a picture get one by themselves, once the owner's older ones were drawn, at most 60 a day. */
+/** New entries without a picture get one by themselves, at most 60 a day per person. */
 async function drawNew(row: Row) {
   if (/ · Linkarchiv · /.test(row.summary || '') || !row.created_at || Date.now() - Date.parse(row.created_at) > 3 * 86400_000) return
-  const { data } = await service.storage.from('kv-media').list(`${row.user_id}/previews`, { limit: 61, sortBy: { column: 'created_at', order: 'desc' } })
-  const today = (data || []).filter(file => Date.now() - Date.parse(file.created_at || '') < 86400_000).length
-  if ((data || []).length >= 20 && today < 60) await illustrate([row])
+  if (!pictureTitle(row.title)) return
+  return await claimed(service.storage.from('kv-media'), row, () => draw(row))
 }
 async function currentPictures(ids: string[], owners?: string[]) {
   const rows = await readRows(ids, owners), drawn = await drawnPictures(rows, 7 * 86400)
@@ -102,7 +116,7 @@ async function currentPictures(ids: string[], owners?: string[]) {
     if (needsNoLookup(row)) { runLater(drawNew(row)); return { id: row.id, picture: null } }
     const found = await fetchPreview(row.url).catch(() => null)
     const picture = found?.picture ? found.image : null
-    if (found && (!found.picture || looksEmpty(row, found.picture.bytes))) runLater(drawNew({ ...row, title: row.title && row.title !== row.url ? row.title : found.title }))
+    if (found && (!found.picture || looksEmpty(row, found.picture.bytes))) runLater(drawNew(titled(row, found.title)))
     if (found) {
       const patch: Record<string, string> = {}
       if (row.video && picture) patch.thumbnail_url = picture
@@ -123,6 +137,8 @@ async function describe(entry: { type: string; id: string; url: string }) {
   const patch: Record<string, string> = {}
   if (found.title) patch.title = found.title
   if (found.description) patch.description = found.description
+  const row = (await readRows([entry.id]))[0]
+  if (row && (!found.picture || looksEmpty(row, found.picture.bytes))) runLater(drawNew(titled(row, found.title)))
   if (entry.type === 'video' && found.picture && found.image) patch.thumbnail_url = found.image
   if (Object.keys(patch).length) await service.from(entry.type === 'video' ? 'kv_videos' : 'kv_links').update(patch).eq('id', entry.id).eq('title', entry.url)
 }
