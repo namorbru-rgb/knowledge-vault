@@ -5,6 +5,16 @@
 export const changelog = [
   {
     date: '2026-12-28',
+    title: 'Das Wichtigste auf einen Blick',
+    changes: [
+      'Gespeicherte Videos und Links bekommen eine kurze Zusammenfassung mit den wichtigsten Punkten auf Deutsch',
+      'Bei Rezepten und Anleitungen stehen Zutaten und Schritte als Liste da',
+      'Behauptungen lassen sich prüfen: belegt, irreführend, widerlegt oder nicht überprüfbar, mit Quellen',
+      'Die Suche findet auch Wörter aus der Zusammenfassung',
+    ],
+  },
+  {
+    date: '2026-12-28',
     title: 'Bild, Text und Datum auf jeder Karte',
     changes: [
       'Facebook-Beiträge zeigen Bild und Text auch dann, wenn der Link eine Anmeldung verlangt',

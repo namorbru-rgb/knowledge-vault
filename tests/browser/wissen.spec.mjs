@@ -381,3 +381,33 @@ test('the wall can be limited to one person, for browsing and searching', async 
   await expect(page.getByText('Von Tom ist hier noch nichts')).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
+
+test('an evaluated entry shows the essentials first and checks claims on request', async ({ page }) => {
+  const state = world()
+  const insight = { status: 'done', check_status: 'open', transcript: null, result: {
+    titel: 'Schultern lockern', zusammenfassung: 'Drei kurze Übungen sollen verspannte Schultern lösen.', kernaussagen: ['Jede Übung dauert eine Minute.', 'Es braucht keine Geräte.'],
+    zutaten: ['1 Handtuch'], schritte: ['Schultern langsam kreisen.', 'Kopf zur Seite neigen und halten.'], schlagworte: ['Schulter'],
+    behauptungen: [{ aussage: 'Dehnen am Abend beseitigt Rückenschmerzen dauerhaft.' }], luecken: 'Die Bilder im Video sind nicht beschrieben.' } }
+  await backend(page, (path, method, body, url) => {
+    if (path === '/rest/v1/rpc/kv_insight') return insight
+    if (path === '/rest/v1/rpc/kv_insight_request_check') {
+      insight.check_status = 'done'
+      Object.assign(insight.result.behauptungen[0], { urteil: 'irreführend', grund: 'Bewegung hilft vielen, eine dauerhafte Heilung ist nicht belegt.', quellen: [{ url: 'https://example.org/ruecken', titel: 'Ratgeber Rückenschmerzen' }] })
+      return 'wanted'
+    }
+    return state.answer(path, method, body, url)
+  })
+  await login(page)
+  await page.locator('.tile').filter({ hasText: 'Drei Übungen' }).click()
+  const section = page.getByRole('region', { name: 'Auswertung' })
+  await expect(section.getByText('Drei kurze Übungen')).toBeVisible()
+  await expect(section.getByRole('heading', { name: 'So geht es' })).toBeVisible()
+  await expect(page.getByText('Schonend und ohne Geräte.')).toBeHidden()
+  await section.getByRole('button', { name: 'Behauptungen prüfen' }).click()
+  await expect(section.getByRole('status')).toContainText('Wird geprüft')
+  await expect(section.getByText('Irreführend:')).toBeVisible({ timeout: 12000 })
+  await expect(section.getByRole('link', { name: 'Ratgeber Rückenschmerzen' })).toHaveAttribute('href', 'https://example.org/ruecken')
+  await expect(section.getByRole('button')).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: 'test-results/auswertung.png', fullPage: true, animations: 'disabled' })
+})

@@ -230,3 +230,20 @@ Sources: [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-l
 [scheduled functions](https://supabase.com/docs/guides/functions/schedule-functions),
 [Web Push](https://github.com/web-push-libs/web-push),
 [OpenAI file inputs](https://developers.openai.com/api/docs/guides/file-inputs).
+
+## Wissen auswerten (Skill «wissens-link»)
+
+Die Function `knowledge-insight` wertet gespeicherte Videos und Links nach den Regeln von
+Romans Skill «wissens-link» (Version 3) aus: Zusammenfassung, Kernaussagen, Zutaten und
+Schritte, Schlagworte, überprüfbare Behauptungen. Ergebnis in `kv_insights`; die Einträge
+selbst bleiben unverändert.
+
+- Quellen: Facebook über Transkript und Beschreibung, YouTube direkt als Video, X über den
+  öffentlichen Beitragstext, Webseiten über den gelesenen Seitentext. Zu wenig Text: keine Auswertung.
+- Faktenprüfung mit Websuche: automatisch bei Einträgen der letzten 2 Tage, sonst über
+  «Behauptungen prüfen». Ein Urteil ohne gefundene Quelle gilt als «nicht überprüfbar».
+- Anders als im Skill: kein Eintrag im Firmenarchiv, keine Telegram-Meldung, kein KAMA-Bezug,
+  Kommentare werden nicht gelesen. Eigene Notizen, Fotos, Dokumente und Gesundheit bleiben aussen vor.
+- Modell über den vorhandenen OpenRouter-Zugang, bei Texten nur Anbieter ohne Speicherung. Höchstens
+  600 Auswertungen und 60 Prüfungen am Tag; ist das Limit erreicht, pausiert alles. Kosten je Eintrag in `kv_insights.cost`.
+- Abschalten: `select cron.unschedule('family-hub-insights');`

@@ -44,15 +44,20 @@ async function spoken(query) {
   const { data } = await sb.rpc('kv_full_text_search', { p_query: query, p_types: null, p_offset: 0 })
   return new Map((data?.results || []).map(hit => [hit.video_id || hit.id, hit.type === 'video_segment' ? { start: hit.start_time, text: hit.content } : null]))
 }
+/** Einträge, deren Auswertung oder Transkript alle Wörter enthält, auch bei geteiltem Wissen. */
+async function evaluated(query) {
+  const { data } = await sb.rpc('kv_insight_search', { p_query: query })
+  return new Set((Array.isArray(data) ? data : []).map(hit => hit.id))
+}
 export const before = {
   reset: () => { entries = null },
   list: async (query, offset, owner) => {
     let items = (await all()).filter(item => !owner || item.owner === owner)
     const words = fold(query).split(/[^\p{L}\p{N}]+/u).filter(word => word.length > 1)
     if (words.length) {
-      const heard = await spoken(query).catch(() => new Map())
+      const [heard, known] = await Promise.all([spoken(query).catch(() => new Map()), evaluated(query).catch(() => new Set())])
       const score = item => words.filter(word => item.heading.includes(word)).length
-      items = items.filter(item => words.every(word => item.haystack.includes(word)) || heard.has(item.id))
+      items = items.filter(item => words.every(word => item.haystack.includes(word)) || heard.has(item.id) || known.has(item.id))
         .map(item => (words.every(word => item.haystack.includes(word)) ? item : { ...item, spoken: heard.get(item.id) || null }))
         .sort((a, b) => score(b) - score(a))
     }
