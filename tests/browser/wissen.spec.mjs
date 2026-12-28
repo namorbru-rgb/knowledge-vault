@@ -62,6 +62,11 @@ function world() {
   }
   return state
 }
+/** Long press (here its desktop twin, the right click), then «Details». */
+async function openDetails(page, tile) {
+  await tile.click({ button: 'right' })
+  await page.getByRole('dialog', { name: 'Optionen' }).getByRole('button', { name: 'Details' }).click()
+}
 const shot = (page, name) => page.screenshot({ path: `test-results/${name}.png`, animations: 'disabled' })
 
 test('Wissen opens as a picture wall, finds spoken words and keeps the place', async ({ page }) => {
@@ -88,7 +93,7 @@ test('Wissen opens as a picture wall, finds spoken words and keeps the place', a
   await expect(page.getByText('1 Treffer zu «Rücken»')).toBeVisible()
   await expect(wall.locator('mark')).toHaveText('Rückenschmerzen')
   await shot(page, 'wissen-suche')
-  await wall.locator('.tile').click()
+  await openDetails(page, wall.locator('.tile'))
   await expect(page.getByRole('heading', { name: 'Was im Video gesagt wird' })).toBeVisible()
   await expect(page.locator('.reading mark').first()).toHaveText('Rückenschmerzen')
   await page.getByRole('button', { name: 'Zurück' }).click()
@@ -126,7 +131,7 @@ test('an entry can be annotated, sorted and removed', async ({ page }) => {
   await backend(page, state.answer)
   state.links = [{ id: id(70), url: 'https://m.facebook.com/share/r/synthetic0?x=1' }, { id: id(71), url: 'https://www.facebook.com/share/r/synthetic01/' }]
   await login(page)
-  await page.locator('.tile', { hasText: 'Kartoffelbrot' }).click()
+  await openDetails(page, page.locator('.tile', { hasText: 'Kartoffelbrot' }))
   await expect(page.getByRole('link', { name: 'Video bei Facebook ansehen' })).toHaveAttribute('href', /facebook\.com/)
   await shot(page, 'wissen-detail')
   await page.getByLabel('Meine Notiz').fill('Mit Dinkelmehl probieren')
@@ -240,7 +245,7 @@ for (const migrated of [true, false]) test(`something shared meanwhile shows up 
   await back()
   await expect(page.locator('.tile').first()).toContainText('Eben geteilt')
   await expect(page.getByRole('alert')).toHaveCount(0)
-  await page.locator('.tile', { hasText: 'Lavendelsalbe' }).click()
+  await openDetails(page, page.locator('.tile', { hasText: 'Lavendelsalbe' }))
   share(41, 'Danach geteilt')
   await back()
   await page.getByRole('button', { name: 'Zurück' }).click()
@@ -260,6 +265,118 @@ test('every tile shows when it was saved, archived links their own date', async 
   await expect(page.locator('.tile h3', { hasText: 'Werkbank' })).toHaveText('Werkbank selber bauen')
   await expect(page.getByText('Linkarchiv')).toHaveCount(0)
   await shot(page, 'wissen-datum')
+})
+
+test.describe('by finger', () => {
+  test.use({ hasTouch: true })
+  test('a tap opens the link, a long press offers details and editing', async ({ page, context }) => {
+    const state = world()
+    state.items.find(item => item.title.startsWith('Tomaten')).mine = false
+    const answer = (path, method, body, url) => {
+      const at = state.items.findIndex(item => url.searchParams.get('id') === `eq.${item.id}`)
+      if (at >= 0 && method === 'PATCH') Object.assign(state.items[at], body)
+      if (at >= 0 && method === 'DELETE') state.items.splice(at, 1)
+      return state.answer(path, method, body, url)
+    }
+    await context.route('https://www.facebook.com/**', route => route.fulfill({ contentType: 'text/html', body: 'Facebook' }))
+    await backend(page, answer)
+    await login(page)
+    const tile = page.locator('.tile', { hasText: 'Lavendelsalbe' }), open = tile.locator('.tile-open')
+    const hint = page.getByRole('note'), menu = page.getByRole('dialog', { name: 'Optionen' })
+    await expect(hint).toContainText('Lange drücken')
+    await shot(page, 'wissen-hinweis')
+    await tile.scrollIntoViewIfNeeded()
+    const place = await page.evaluate(() => scrollY)
+    const [link] = await Promise.all([context.waitForEvent('page'), open.tap()])
+    expect(link.url()).toBe('https://www.facebook.com/share/r/synthetic6/')
+    await link.close()
+    expect(await page.evaluate(() => scrollY)).toBe(place)
+    await expect(menu).toHaveCount(0)
+
+    // Real touches: scrolling must not open the menu, holding must not open the link.
+    const finger = await context.newCDPSession(page), box = await open.boundingBox()
+    const x = box.x + box.width / 2, y = box.y + Math.min(60, box.height / 2)
+    const touch = (type, dy = 0) => finger.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: y + dy }] })
+    await touch('touchStart'); await touch('touchMove', -15); await touch('touchMove', -40)
+    await page.waitForTimeout(600)
+    await touch('touchEnd')
+    await expect(menu).toHaveCount(0)
+    await tile.scrollIntoViewIfNeeded()
+    const pages = context.pages().length, again = await open.boundingBox()
+    const hold = type => finger.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: again.x + 40, y: again.y + 40 }] })
+    await hold('touchStart')
+    await expect(menu).toBeVisible()
+    await hold('touchEnd')
+    await page.waitForTimeout(400)
+    await expect(menu).toBeVisible()
+    expect(context.pages().length).toBe(pages)
+    await expect(hint).toHaveCount(0)
+    await shot(page, 'wissen-menue')
+
+    await menu.getByRole('button', { name: 'Bearbeiten' }).click()
+    const form = page.getByRole('dialog', { name: 'Bearbeiten' })
+    await form.getByLabel('Titel').fill('Lavendelsalbe für den Winter')
+    await form.getByLabel('Meine Notiz').fill('Im Januar ausprobieren')
+    await shot(page, 'wissen-bearbeiten')
+    await form.getByRole('button', { name: 'Speichern' }).click()
+    await expect(form).toHaveCount(0)
+    await expect(page.locator('.tile', { hasText: 'Lavendelsalbe für den Winter' })).toBeInViewport()
+    expect(state.writes.at(-1)).toMatchObject({ path: '/rest/v1/kv_videos', method: 'PATCH', body: { title: 'Lavendelsalbe für den Winter', notes: 'Im Januar ausprobieren' } })
+
+    // Someone else's entry can be looked at, not edited.
+    const vegetable = page.locator('.tile', { hasText: 'Tomaten' })
+    await vegetable.click({ button: 'right' })
+    await expect(menu.getByRole('button', { name: 'Details' })).toBeVisible()
+    await expect(menu.getByRole('button', { name: 'Bearbeiten' })).toHaveCount(0)
+    await menu.getByRole('button', { name: 'Schliessen' }).click()
+
+    // Deleting removes this one tile.
+    await page.locator('.tile', { hasText: 'Kastanien' }).click({ button: 'right' })
+    await menu.getByRole('button', { name: 'Bearbeiten' }).click()
+    page.once('dialog', dialog => dialog.accept())
+    await form.getByRole('button', { name: 'Löschen' }).click()
+    await expect(page.locator('.tile')).toHaveCount(7)
+    expect(state.writes.at(-1)).toMatchObject({ path: '/rest/v1/kv_links', method: 'DELETE' })
+
+    // Notes have no link and open their own view; the button serves keyboard and screen reader.
+    await page.getByRole('button', { name: /^Optionen zu Kartoffelbrot/ }).press('Enter')
+    await expect(menu).toBeVisible()
+    await page.keyboard.press('Escape')
+    await page.locator('.tile', { hasText: 'Geschenkideen' }).locator('.tile-open').tap()
+    await expect(page.getByRole('textbox', { name: 'Notiz' })).toBeVisible()
+    await page.reload()
+    await page.getByRole('button', { name: 'Zurück' }).click()
+    await expect(page.locator('.tile')).toHaveCount(7)
+    await expect(hint).toHaveCount(0)
+  })
+})
+
+test('an entry that no longer matches leaves long search results, the rest and the place stay', async ({ page }) => {
+  const state = world()
+  state.items = Array.from({ length: 45 }, (_, n) => ({ ...sample[6], id: id(100 + n), title: `Salbe Nummer ${n}`, url: `https://www.facebook.com/share/r/viele${n}/`, preview_path: null }))
+  await backend(page, (path, method, body, url) => {
+    const result = state.answer(path, method, body, url)
+    if (path === '/rest/v1/rpc/kv_library') return { ...result, items: result.items.slice(body.p_offset, body.p_offset + 30), has_more: result.items.length > body.p_offset + 30 }
+    if (method === 'PATCH') Object.assign(state.items.find(item => url.searchParams.get('id') === `eq.${item.id}`), body)
+    return result
+  })
+  await login(page)
+  await page.getByRole('searchbox').fill('Salbe')
+  await expect(page.getByRole('status')).toContainText('45 Treffer')
+  const tiles = page.locator('.tile')
+  await expect(async () => { await tiles.last().scrollIntoViewIfNeeded(); await expect(tiles).toHaveCount(45, { timeout: 200 }) }).toPass()
+  const tile = tiles.filter({ hasText: /Nummer 40/ })
+  await tile.scrollIntoViewIfNeeded()
+  const place = await page.evaluate(() => scrollY)
+  expect(place).toBeGreaterThan(500)
+  await tile.click({ button: 'right' })
+  await page.getByRole('button', { name: 'Bearbeiten' }).click()
+  await page.getByLabel('Titel').fill('Etwas anderes')
+  await page.getByRole('button', { name: 'Speichern' }).click()
+  await expect(tiles).toHaveCount(44)
+  await expect(page.getByText('Etwas anderes')).toHaveCount(0)
+  await expect(page.getByRole('status')).toContainText('44 Treffer')
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(place - 400)
 })
 
 test('the app also works before the library migration is installed', async ({ page }) => {
@@ -287,7 +404,7 @@ test('the app also works before the library migration is installed', async ({ pa
   await expect(page.locator('mark')).toHaveText('Wärme')
   await page.getByLabel('Wissen durchsuchen').fill('')
   await expect(page.locator('.tile')).toHaveCount(8)
-  await page.locator('.tile', { hasText: 'Kartoffelbrot' }).click()
+  await openDetails(page, page.locator('.tile', { hasText: 'Kartoffelbrot' }))
   await expect(page.locator('.reading').last()).toHaveText('Zuerst mischen. Dann backen.')
   await expect(page.getByRole('heading', { name: 'Themen' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Zurück' }).click()
@@ -299,7 +416,7 @@ test('the app also works before the library migration is installed', async ({ pa
   await who.getByRole('button', { name: 'Alle' }).click()
   await expect(page.locator('.tile')).toHaveCount(1)
   await page.getByLabel('Wissen durchsuchen').fill('')
-  await page.locator('.tile', { hasText: 'Kastanien' }).click()
+  await openDetails(page, page.locator('.tile', { hasText: 'Kastanien' }))
   await expect(page.getByText('von Tom')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Löschen' })).toHaveCount(0)
   await page.locator('.app-add').click()
@@ -343,7 +460,7 @@ test('deleting a video also removes its link with a tracking parameter in the mi
   state.links = [{ id: id(72), url }, { id: id(73), url: 'https://www.youtube.com/watch?v=another&t=30' }]
   await backend(page, state.answer)
   await login(page)
-  await page.locator('.tile').filter({ hasText: state.items[0].title }).click()
+  await openDetails(page, page.locator('.tile').filter({ hasText: state.items[0].title }))
   page.on('dialog', dialog => dialog.accept())
   await page.getByRole('button', { name: 'Löschen' }).click()
   await expect(page.getByLabel('Wissen durchsuchen')).toBeVisible()
@@ -368,7 +485,7 @@ test('the wall can be limited to one person, for browsing and searching', async 
   await expect(tiles).toHaveCount(1)
   expect(state.calls.at(-1)).toMatchObject({ p_query: 'lavendel', p_owner: other })
   // Coming back from an entry keeps the chosen person.
-  await tiles.click()
+  await openDetails(page, tiles)
   await page.getByRole('button', { name: 'Zurück' }).click()
   await expect(who.getByRole('button', { name: 'Tom' })).toHaveAttribute('aria-pressed', 'true')
   await expect(tiles).toHaveCount(1)

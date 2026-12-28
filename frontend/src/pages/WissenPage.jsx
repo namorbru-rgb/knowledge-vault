@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import HubIcon from '../components/HubIcon'
 import Highlight from '../components/Highlight'
 import AiPrompt from '../components/AiPrompt'
+import TileMenu, { useLongPress } from '../components/TileMenu'
 import { family } from '../lib/family'
 import { library, accountEpoch, archiveLine, onLibraryChange, onLibraryReturn, pictureKey, pictures, savedOn, sourceName, titleOf, topicHue } from '../lib/library'
 
@@ -26,7 +27,9 @@ async function loadPeople() {
   return people.length > 1 ? people.sort((a, b) => b.mine - a.mine || a.name.localeCompare(b.name)) : []
 }
 
-function Tile({ item, image, query }) {
+/** Kurz tippen öffnet den Link, ohne Link die Ansicht. Lange drücken öffnet das Menü. */
+function Tile({ item, image, query, onMenu }) {
+  const press = useLongPress(() => onMenu(item))
   const [broken, setBroken] = useState(false)
   const date = savedOn(item), archived = archiveLine(item)
   // Das Datum steht unten auf der Karte, im Titel des Linkarchivs braucht es keines.
@@ -34,7 +37,7 @@ function Tile({ item, image, query }) {
   const picture = image && !broken
   const meta = [date, item.type === 'note' ? 'Notiz' : item.type === 'photo' ? 'Foto' : sourceName(item.url), item.owner_name].filter(Boolean).join(' · ')
   const spoken = item.spoken && <p className="tile-spoken">Im Video gesagt: «<Highlight text={item.spoken.text} query={query} />»</p>
-  return <Link className="tile" to={`/wissen/${item.type}/${item.id}${query ? `?q=${encodeURIComponent(query)}` : ''}`}>
+  const inside = <>
     {picture ? <>
       <div className={`tile-picture ${item.type === 'link' ? 'is-wide' : ''}`}>
         <img src={image} alt="" loading="lazy" onError={() => setBroken(true)} />
@@ -47,8 +50,16 @@ function Tile({ item, image, query }) {
       {spoken}
       <span className="tile-meta">{meta}</span>
     </div>}
-  </Link>
+  </>
+  return <div className="tile">
+    {item.url ? <a className="tile-open" href={item.url} target="_blank" rel="noopener noreferrer" draggable={false} {...press}>{inside}</a>
+      : <Link className="tile-open" to={`/wissen/${item.type}/${item.id}${query ? `?q=${encodeURIComponent(query)}` : ''}`} draggable={false} {...press}>{inside}</Link>}
+    <button className="tile-options" aria-label={`Optionen zu ${title}`} onClick={() => onMenu(item)}><HubIcon name="more" /></button>
+  </div>
 }
+
+const HINT = 'wissen.pressHint'
+const seen = () => { try { return !!localStorage.getItem(HINT) } catch { return true } }
 
 export default function WissenPage() {
   const navigate = useNavigate()
@@ -61,16 +72,21 @@ export default function WissenPage() {
   const [result, setResult] = useState(start?.result || empty)
   const [shownQuery, setShownQuery] = useState(start?.query || '')
   const [images, setImages] = useState({})
+  const [menu, setMenu] = useState(null)
+  const [hint, setHint] = useState(() => !seen())
+  const learned = useCallback(() => { try { localStorage.setItem(HINT, '1') } catch {} setHint(false) }, [])
+  const openMenu = useCallback(item => { setMenu(item); learned() }, [learned])
+  const closeMenu = useCallback(() => setMenu(null), [])
   const [loading, setLoading] = useState(!start)
   const [error, setError] = useState('')
-  const run = useRef(0), first = useRef(true), more = useRef(null), loadingMore = useRef(false)
+  const run = useRef(0), asked = useRef(null), reading = useRef(false), more = useRef(null), loadingMore = useRef(false)
   const columns = useColumns()
   const state = useRef(null)
   state.current = { query, topic, owner, people, result }
 
   const fetchList = useCallback(async (text, chosen, person) => {
     const ticket = ++run.current
-    setLoading(true); setError('')
+    setLoading(true); setError(''); reading.current = false
     try {
       const data = await library.list({ query: text, topic: chosen, owner: person })
       if (ticket === run.current) { setResult({ ...empty, ...data }); setShownQuery(text) }
@@ -82,9 +98,11 @@ export default function WissenPage() {
   const refresh = useCallback(async (retry = true) => {
     const ticket = run.current
     const { query: text, topic: chosen, owner: person } = state.current
+    reading.current = true
     try {
       const data = await library.list({ query: text, topic: chosen, owner: person })
       if (ticket !== run.current) return
+      reading.current = false
       setResult(old => {
         const fresh = new Set(data.items.map(item => item.id))
         // Nur anhängen, wenn beides aneinander anschliesst; sonst fehlte etwas dazwischen.
@@ -94,11 +112,33 @@ export default function WissenPage() {
       setError('')
     } catch { if (retry) setTimeout(() => { if (ticket === run.current) refresh(false) }, 2000) } // Das Netz ist nach dem Aufwachen oft noch nicht da.
   }, [])
+  // Nach dem Bearbeiten: die Karte sofort nachführen, dann alles bisher Geladene neu lesen. Der Ort bleibt.
+  const edited = useCallback(async (item, patch) => {
+    setResult(old => ({ ...old, items: old.items.flatMap(other => other.id !== item.id ? [other] : patch ? [{ ...other, ...patch }] : []) }))
+    const ticket = ++run.current
+    setLoading(false); reading.current = true
+    const { query: text, topic: chosen, owner: person, result: { items: { length: shown } } } = state.current
+    try {
+      let head, data, items = []
+      do {
+        data = await library.list({ query: text, topic: chosen, owner: person, offset: items.length })
+        if (ticket !== run.current) return
+        head ??= data
+        items = [...items, ...data.items]
+      } while (data.has_more && data.items.length && items.length < shown)
+      reading.current = false
+      setResult({ ...empty, ...head, has_more: data.has_more, items: [...new Map(items.map(entry => [entry.id, entry])).values()] })
+      setShownQuery(text)
+    } catch (e) { if (ticket === run.current) setError(e.message) }
+  }, [])
 
   useEffect(() => { if (new URLSearchParams(window.location.search).get('open') === 'health') navigate('/health', { replace: true, state: { reminder: true } }) }, [navigate])
   useEffect(() => {
-    if (first.current) {
-      first.current = false
+    // Ein zweiter Lauf mit derselben Auswahl (StrictMode) ist keine Änderung und darf nicht nach oben springen.
+    const wish = JSON.stringify([query, topic, owner]), before = asked.current
+    asked.current = wish
+    if (before === wish) return
+    if (before === null) {
       if (start) { requestAnimationFrame(() => window.scrollTo(0, start.scroll)); if (start.stale) fetchList(query, topic, owner); else if (start.returned) refresh(); return }
       fetchList(query, topic, owner); return
     }
@@ -121,7 +161,8 @@ export default function WissenPage() {
     let scroll = window.scrollY
     const note = () => { if (window.location.pathname.replace(/\/$/, '') === '/knowledge-vault') scroll = window.scrollY }
     window.addEventListener('scroll', note, { passive: true })
-    return () => { window.removeEventListener('scroll', note); remembered = state.current.result.items.length || state.current.owner ? { ...state.current, scroll, epoch } : null }
+    // `returned`: ein abgebrochenes Auffrischen holt die Rückkehr nach.
+    return () => { window.removeEventListener('scroll', note); remembered = state.current.result.items.length || state.current.owner ? { ...state.current, scroll, epoch, returned: reading.current } : null }
   }, [])
 
   const loadMore = useCallback(async () => {
@@ -165,14 +206,16 @@ export default function WissenPage() {
       </div>}
     </div>
     {!searching && !topic && !owner && <AiPrompt />}
+    {hint && result.items.length > 0 && <div className="wissen-hint" role="note"><p>Tippen öffnet den Link. <strong>Lange drücken</strong> zeigt Details und Bearbeiten.</p><button onClick={learned}>Verstanden</button></div>}
     {error && <div role="alert" className="hub-feedback-error mt-3 flex items-center justify-between gap-3"><span>{error}</span><button className="font-semibold min-h-[44px]" onClick={() => fetchList(query, topic, owner)}>Neu laden</button></div>}
     {searching && !loading && result.total > 0 && <p className="text-sm text-muted mt-2" role="status">{result.fuzzy ? `Nichts Genaues zu «${shownQuery}». Das kommt dem am nächsten:` : `${result.total} Treffer zu «${shownQuery}»`}</p>}
     {loading && !result.items.length ? <div className="wall" aria-label="Lädt">{Array.from({ length: columns }, (_, c) => <div key={c}>{[220, 160, 240].map((height, i) => <div key={i} className="skeleton" style={{ height: height + (c % 2) * 30 }} />)}</div>)}</div>
-      : result.items.length ? <div className="wall" style={{ opacity: loading ? .55 : 1 }}>{wall.map((column, c) => <div key={c}>{column.map(item => <Tile key={item.id} item={item} image={images[pictureKey(item)]} query={shownQuery} />)}</div>)}</div>
+      : result.items.length ? <div className="wall" style={{ opacity: loading ? .55 : 1 }}>{wall.map((column, c) => <div key={c}>{column.map(item => <Tile key={item.id} item={item} image={images[pictureKey(item)]} query={shownQuery} onMenu={openMenu} />)}</div>)}</div>
       : !error && !loading && <div className="text-center py-16 px-6 text-muted">
         <p className="text-fg font-semibold text-lg">{searching ? `Nichts zu «${shownQuery}» ${person ? `bei ${person.name} ` : ''}gefunden` : topic ? 'Hier ist noch nichts' : person && !person.mine ? `Von ${person.name} ist hier noch nichts` : 'Noch nichts gemerkt'}</p>
         <p className="mt-2">{searching ? 'Versuch es mit einem anderen oder kürzeren Wort.' : person && !person.mine ? `Sobald ${person.name} etwas merkt und mit dir teilt, erscheint es hier.` : 'Tippe unten auf das Plus und füge einen Link ein.'}</p>
       </div>}
     {result.has_more && <div ref={more} className="py-8 text-center"><button className="hub-secondary-button" onClick={loadMore}>Mehr anzeigen</button></div>}
+    {menu && <TileMenu item={menu} query={shownQuery} onClose={closeMenu} onEdited={edited} />}
   </div>
 }

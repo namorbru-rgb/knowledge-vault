@@ -151,7 +151,17 @@ html.dark .chip[aria-pressed=true] { background: rgb(31 102 88); }
 .chip[aria-pressed=true] small { color: rgb(255 255 255 / .85); }
 .wall { display: flex; gap: 12px; align-items: flex-start; margin-top: 8px; }
 .wall > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
-.tile { display: block; color: rgb(var(--text-fg)); border-radius: 18px; }
+.tile { position: relative; }
+/* Lange drücken gehört der App: kein Linkmenü von Safari, keine Textauswahl. */
+.tile-open { display: block; color: rgb(var(--text-fg)); border-radius: 18px; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-user-drag: none; touch-action: manipulation; transition: transform .15s; }
+.tile-open:active { transform: scale(.98); }
+.tile-open img { -webkit-touch-callout: none; -webkit-user-drag: none; pointer-events: none; }
+/* Für Tastatur und VoiceOver; sichtbar, sobald der Knopf den Fokus hat. */
+.tile-options { position: absolute; top: 6px; right: 6px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 14px; background: rgb(var(--bg-surface)); color: rgb(var(--text-fg)); opacity: 0; pointer-events: none; }
+.tile-options:focus-visible { opacity: 1; pointer-events: auto; }
+.wissen-hint { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 10px 6px 10px 14px; border-radius: 16px; background: rgb(var(--bg-elevated)); font-size: 15px; line-height: 1.4; }
+.wissen-hint p { flex: 1; }
+.wissen-hint button { min-height: 44px; padding: 0 10px; font-weight: 600; color: rgb(var(--accent)); }
 .tile-picture { position: relative; aspect-ratio: 4/5; border-radius: 18px; overflow: hidden; background: rgb(var(--bg-elevated)); }
 .tile-picture.is-wide { aspect-ratio: 4/3; }
 .tile-picture img { width: 100%; height: 100%; object-fit: cover; }
