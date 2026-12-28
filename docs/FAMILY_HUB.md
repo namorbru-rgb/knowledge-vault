@@ -194,6 +194,15 @@ The browser uses RLS tables and RPCs for its forms. The live Edge actions are
 concrete writes. The optional Node `/api/family` adapter retains its owner/edit
 checks and never gives legacy API keys sensitive-data scopes.
 
+## Documents with several pages
+
+Each page is its own `fh_resources` document and private file. Further pages carry
+`details.page_of` (first page) and `details.page`; `foldPages` in
+`frontend/src/lib/documents.js` joins them for every page of the app. Grants still
+apply per file, so the app always shares, revokes and deletes all pages together.
+Separating a page only removes these two fields. List previews are downloaded under
+the viewer's own session, scaled down in memory and never stored.
+
 ## Verification and recovery
 
 Run `npm ci`, `npm ci --prefix backend`, `npm ci --prefix frontend`, `npm test`,

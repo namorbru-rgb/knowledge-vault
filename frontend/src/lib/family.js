@@ -1,4 +1,5 @@
 import { supabase as sb } from './supabase'
+import { foldPages, nextPage, pagesOf } from './documents'
 async function result(query) { const { data, error } = await query; if (error) throw new Error(error.message); return data }
 async function uid() { const { data: { user }, error } = await sb.auth.getUser(); if (error || !user) throw new Error('Bitte erneut anmelden.'); return user.id }
 async function askAi(body) {
@@ -8,6 +9,27 @@ async function askAi(body) {
     throw Object.assign(new Error('Die KI antwortet gerade nicht.'), { limit: problem?.stage === 'provider_limit', resets: problem?.resets || null })
   }
   return data
+}
+function checkFiles(files) {
+  if (!files.length) throw new Error('Datei auswählen.')
+  for (const file of files) if (!['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 20 * 1024 * 1024) throw new Error(`«${file.name}» geht nicht: PDF, JPEG, PNG oder WebP bis 20 MB verwenden.`)
+}
+const pagePatch = (row, page) => ({
+  person_id: row.person_id, title: `${row.title.slice(0, 185)} (Seite ${page})`, occurred_at: row.occurred_at,
+  details: { category: row.details.category, page_of: row.id, page },
+})
+async function storePage(file, patch) {
+  const owner = await uid(), id = crypto.randomUUID(), path = `${owner}/${id}`
+  const row = await result(sb.from('fh_resources').insert({ ...patch, id, kind: 'document', owner_id: owner, storage_path: path, mime_type: file.type }).select().single())
+  const { error } = await sb.storage.from('fh-vault').upload(path, file, { contentType: file.type, upsert: false })
+  if (error) { await sb.from('fh_resources').delete().eq('id', id); throw new Error(error.message) }
+  return row
+}
+async function dropPages(pages) {
+  if (!pages.length) return null
+  const { error } = await sb.storage.from('fh-vault').remove(pages.map(p => p.storage_path))
+  if (error) throw new Error(error.message)
+  return result(sb.from('fh_resources').delete().in('id', pages.map(p => p.id)))
 }
 export const family = {
   userId: uid,
@@ -79,22 +101,62 @@ export const family = {
   families: () => result(sb.from('fh_families').select('*')),
   createFamily: (name, displayName) => result(sb.rpc('fh_create_family', { p_name: name, p_display_name: displayName })),
   addMember: (id, userId, name, role) => result(sb.rpc('fh_add_member', { p_family: id, p_user: userId, p_name: name, p_role: role })),
-  resources: () => result(sb.from('fh_resources').select('*').order('occurred_at', { ascending: false })),
+  resources: async () => foldPages(await result(sb.from('fh_resources').select('*').order('occurred_at', { ascending: false }))),
   create: async patch => result(sb.from('fh_resources').insert({ ...patch, owner_id: await uid() }).select().single()),
   update: (id, patch) => result(sb.from('fh_resources').update(patch).eq('id', id).select().single()),
   grants: () => result(sb.from('fh_grants').select('*')),
   share: (id, recipient, permission) => result(sb.from('fh_grants').upsert({ resource_id: id, recipient_id: recipient, permission })),
   unshare: (id, recipient) => result(sb.from('fh_grants').delete().eq('resource_id', id).eq('recipient_id', recipient)),
+  // Ein Dokument wird immer mit allen Seiten geteilt.
+  shareAllPages: (row, recipient, permission) => result(sb.from('fh_grants').upsert(pagesOf(row).map(p => ({ resource_id: p.id, recipient_id: recipient, permission })))),
+  unshareAllPages: (row, recipient) => result(sb.from('fh_grants').delete().in('resource_id', pagesOf(row).map(p => p.id)).eq('recipient_id', recipient)),
   doses: () => result(sb.from('fh_doses').select('*')),
   take: (id, day, slot) => result(sb.from('fh_doses').insert({ resource_id: id, day, slot })),
   untake: (id, day, slot) => result(sb.from('fh_doses').delete().eq('resource_id', id).eq('day', day).eq('slot', slot)),
-  uploadDocument: async (file, patch) => {
-    if (!['application/pdf','image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 20 * 1024 * 1024) throw new Error('PDF/JPEG/PNG/WebP bis 20 MB verwenden.')
-    const owner = await uid(), id = crypto.randomUUID(), path = `${owner}/${id}`
-    const row = await result(sb.from('fh_resources').insert({ ...patch, id, kind: 'document', owner_id: owner, storage_path: path, mime_type: file.type }).select().single())
-    const { error } = await sb.storage.from('fh-vault').upload(path, file, { contentType: file.type, upsert: false })
-    if (error) { await sb.from('fh_resources').delete().eq('id', id); throw new Error(error.message) }
-    return row
+  // Eine Datei oder mehrere Seiten. Scheitert eine Seite, bleibt nichts Halbes zurück.
+  uploadDocument: async (files, patch) => {
+    const list = [files].flat()
+    checkFiles(list)
+    const saved = []
+    try {
+      for (const [i, file] of list.entries()) saved.push(await storePage(file, i === 0 ? patch : pagePatch(saved[0], i + 1)))
+    } catch (error) { await dropPages(saved).catch(() => {}); throw error }
+    return saved[0]
+  },
+  // Weitere Seiten sind für dieselben Personen sichtbar wie das Dokument.
+  addPages: async (row, files, grants) => {
+    checkFiles(files)
+    const saved = []
+    try {
+      for (const [i, file] of files.entries()) saved.push(await storePage(file, pagePatch(row, nextPage(row) + i)))
+      const shared = grants.filter(g => g.resource_id === row.id)
+        .flatMap(g => saved.map(page => ({ resource_id: page.id, recipient_id: g.recipient_id, permission: g.permission })))
+      if (shared.length) await result(sb.from('fh_grants').upsert(shared))
+    } catch (error) { await dropPages(saved).catch(() => {}); throw error }
+  },
+  // Macht `other` zu den nächsten Seiten von `row`. Die Dateien bleiben unverändert, separatePage macht es rückgängig.
+  mergeDocuments: async (row, other, { title = row.title, grants, refs }) => {
+    const pages = pagesOf(other), ids = pages.map(p => p.id), wanted = grants.filter(g => g.resource_id === row.id)
+    const links = refs.filter(ref => ref.document_id === other.id && !refs.some(r => r.document_id === row.id && r.resource_id === ref.resource_id))
+    if (links.length) await result(sb.from('fh_document_refs').insert(links.map(ref => ({ ...ref, document_id: row.id }))))
+    const old = [...new Set(grants.filter(g => ids.includes(g.resource_id) && !wanted.some(w => w.recipient_id === g.recipient_id)).map(g => g.recipient_id))]
+    if (old.length) await result(sb.from('fh_grants').delete().in('resource_id', ids).in('recipient_id', old))
+    if (wanted.length) await result(sb.from('fh_grants').upsert(wanted.flatMap(g => ids.map(id => ({ resource_id: id, recipient_id: g.recipient_id, permission: g.permission })))))
+    const case_id = row.details.case_id || other.details.case_id
+    await family.update(row.id, { title, expires_on: row.expires_on || other.expires_on, details: { ...row.details, ...(case_id && { case_id }) } })
+    // Von hinten nach vorne: bricht es ab, bleibt jede Seite sichtbar.
+    const start = nextPage(row)
+    for (let i = pages.length - 1; i >= 0; i--) await family.update(pages[i].id, { details: { ...pages[i].details, page_of: row.id, page: start + i } })
+  },
+  separatePage: page => {
+    const { page_of, page: number, ...details } = page.details
+    return family.update(page.id, { details })
+  },
+  documentFile: async (page, own) => {
+    const file = await result(sb.storage.from('fh-vault').download(page.storage_path, {}, { cache: 'no-store' }))
+    // Sieht jemand anderes die Vorschau, steht das wie beim Öffnen im Protokoll.
+    if (!own) await result(sb.rpc('fh_record_open', { p_id: page.id }))
+    return file
   },
   openDocument: async row => {
     const data = await result(sb.storage.from('fh-vault').createSignedUrl(row.storage_path, 60))
@@ -113,7 +175,7 @@ export const family = {
     return response.json()
   },
   remove: async row => {
-    if (row.kind === 'document') { const { error } = await sb.storage.from('fh-vault').remove([row.storage_path]); if (error) throw new Error(error.message) }
+    if (row.kind === 'document') return dropPages(pagesOf(row))
     return result(sb.from('fh_resources').delete().eq('id', row.id))
   },
   refs: () => result(sb.from('fh_document_refs').select('*')),

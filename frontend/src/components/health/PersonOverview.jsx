@@ -65,9 +65,9 @@ function CaseCard({ entry, person, health }) {
   const closed = !isOpenCase(row)
   const ownFiles = person.profile_owner_id === health.userId
   async function attach(event) {
-    const input = event.target, file = input.files[0]
-    if (!file) return
-    await health.run(() => family.uploadDocument(file, { person_id: person.id, title: `${row.title}: ${file.name}`.slice(0, 200), details: { category: 'Arztbericht', case_id: row.id, body_region: row.details?.body_region || null } }))
+    const input = event.target, files = [...input.files]
+    if (!files.length) return
+    await health.run(() => family.uploadDocument(files, { person_id: person.id, title: `${row.title}: ${files[0].name}`.slice(0, 200), details: { category: 'Arztbericht', case_id: row.id, body_region: row.details?.body_region || null } }))
     input.value = ''
   }
   const setStatus = status => health.run(() => family.update(row.id, { details: { ...row.details, status } }))
@@ -83,8 +83,8 @@ function CaseCard({ entry, person, health }) {
       {row.details?.notes && <p className="whitespace-pre-wrap break-words text-sm">{row.details.notes}</p>}
       {items.length > 0 && <div className="border-l-2 border-line pl-4">{items.map(item => <EntryCard key={item.id} row={item} health={health} showCase={false} />)}</div>}
       <div className="flex flex-wrap items-center gap-3">
-        {ownFiles && <label className="hub-button cursor-pointer text-sm">Foto oder PDF anhängen
-          <input type="file" className="sr-only" accept="application/pdf,image/jpeg,image/png,image/webp" disabled={health.busy} onChange={attach} />
+        {ownFiles && <label className="hub-button cursor-pointer text-sm">Fotos oder PDF anhängen
+          <input type="file" multiple className="sr-only" accept="application/pdf,image/jpeg,image/png,image/webp" disabled={health.busy} onChange={attach} />
         </label>}
         {health.canEdit(row) && <button type="button" className="min-h-[44px] text-sm text-blue-600" disabled={health.busy}
           onClick={() => setStatus(closed ? 'active' : 'closed')}>{closed ? 'Wieder öffnen' : 'Ist abgeschlossen'}</button>}
