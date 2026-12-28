@@ -52,6 +52,18 @@ async function as(db, id, sql, params) {
 }
 const find = async (db, id, query) => (await as(db, id, 'select kv_library($1) as r', [query]))[0].r
 
+test('the library lists the newest first, archived links by their own date, undated ones last', async () => {
+  const db = await setup()
+  try {
+    await db.exec(`insert into kv_links(user_id,url,title,summary) values ('${C}','https://x.com/a/status/1','Alt','X · @a · Linkarchiv · K-1234abcd · Gesendet am 21.11.2026'),
+      ('${C}','https://x.com/a/status/2','Ohne Datum','X · @a · Linkarchiv · K-1234abce · Versanddatum offen'),('${C}','https://x.com/a/status/3','Neuer','X · @a · Linkarchiv · K-1234abcf · Archiviert am 02.12.2026'),
+      ('${C}','https://x.com/a/status/3?s=20','Neuer doppelt','X · @a · Linkarchiv · K-1234abd0 · Versanddatum offen');`)
+    const items = (await find(db, C, '')).items
+    assert.deepEqual(items.slice(-3).map(i => i.title), ['Neuer', 'Alt', 'Ohne Datum'])
+    assert.equal(items.at(-1).created_at, null)
+  } finally { await db.close() }
+})
+
 test('library finds word parts, umlauts, synonyms, speech and typos, and lists each link once', async () => {
   const db = await setup()
   try {

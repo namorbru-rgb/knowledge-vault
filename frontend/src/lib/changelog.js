@@ -5,6 +5,11 @@
 export const changelog = [
   {
     date: '2026-12-28',
+    title: 'Das Neueste zuoberst',
+    changes: ['Wissen ist nach dem angezeigten Datum sortiert, von neu nach alt; Einträge ohne Datum stehen am Schluss'],
+  },
+  {
+    date: '2026-12-28',
     title: 'Bilder auf jeder Karte',
     changes: [
       'YouTube-Videos und Webseiten zeigen ihr Bild, ganz und unbeschnitten',

@@ -452,6 +452,31 @@ test('pictures that arrive late do not move what is being read', async ({ page }
   expect(Math.abs(await top() - before)).toBeLessThanOrEqual(1)
 })
 
+test('newest first by the date shown, across both columns, for every person', async ({ page }) => {
+  const state = world()
+  const dates = ['2026-12-28', '21.11.2026', null, '2026-12-20', '09.12.2026', '2026-12-10', '01.10.2026', '27.12.2026', '2026-11-30', '15.12.2026', '03.12.2026', '2026-12-24']
+  const rows = dates.map((date, n) => ({ record_id: id(30 + n), record_type: n % 3 ? 'link' : 'video', record_owner: me, owner_name: 'Mara', mine: true, title: `Eintrag ${n}`, link_url: `https://seite${n}.example.com/`,
+    summary: date?.includes('-') ? 'Text' : `X · Linkarchiv · K-1234ab${10 + n} · ${date ? `Gesendet am ${date}` : 'Versanddatum offen'}`, created_at: date?.includes('-') ? `${date}T10:00:00Z` : '2026-12-28T06:55:00Z' }))
+  await backend(page, (path, method, body, url) => {
+    if (/\/rpc\/kv_library/.test(path)) return { missing: true }
+    if (path === '/rest/v1/rpc/fh_knowledge_feed') return body.p_offset ? [] : rows
+    if (path === '/functions/v1/knowledge-inbox') return { results: [] }
+    return state.answer(path, method, body, url)
+  })
+  await login(page)
+  for (const who of ['Alle', 'Mara']) {
+    await page.getByRole('button', { name: who, exact: true }).click()
+    await expect(page.locator('.tile')).toHaveCount(12)
+    await expect(page.locator('.tile-picture.is-waiting')).toHaveCount(0)
+    const shown = await page.locator('.tile').evaluateAll(tiles => tiles.map(tile => ({ top: tile.getBoundingClientRect().top, date: tile.querySelector('.tile-meta').textContent.split(' · ')[0] })))
+    const time = date => (date === 'Datum offen' ? 0 : Date.parse(date.split('.').reverse().join('-')))
+    const order = [...shown].sort((a, b) => time(b.date) - time(a.date))
+    expect(order.at(-1).date).toBe('Datum offen')
+    // No entry may stand clearly below an older one.
+    order.forEach((one, i) => order.slice(i + 1).forEach(older => expect(one.top).toBeLessThanOrEqual(older.top + 160)))
+  }
+})
+
 test('the app also works before the library migration is installed', async ({ page }) => {
   const state = world(), asked = []
   const rows = state.items.map(i => ({ record_id: i.id, record_type: i.type, record_owner: i.type === 'link' ? other : me, owner_name: i.type === 'link' ? 'Tom' : 'Mara', mine: i.type !== 'link',

@@ -2,6 +2,7 @@
 // Funktionen und sucht im Browser. Kann weg, sobald die Erweiterung überall läuft.
 import { supabase as sb } from './supabase'
 import { family } from './family'
+import { savedAt } from './savedDate'
 import { urlKey } from './urlKey'
 
 const PAGE = 100
@@ -34,7 +35,7 @@ async function load() {
     live_picture: ['video', 'link'].includes(row.record_type), spoken: null,
   })).sort((a, b) => (b.type === 'video') - (a.type === 'video') || (b.created_at || '').localeCompare(a.created_at || ''))
     .filter(item => { const key = `${item.owner}|${item.url ? urlKey(item.url) : item.id}`; return !seen.has(key) && seen.add(key) })
-    .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''))
+    .sort((a, b) => savedAt(b) - savedAt(a) || (b.created_at || '').localeCompare(a.created_at || ''))
     .map(item => ({ ...item, haystack: fold(`${item.title || ''} ${item.excerpt || ''}`), heading: fold(item.title) }))
 }
 const all = () => (entries ||= load().catch(error => { entries = null; throw error }))
