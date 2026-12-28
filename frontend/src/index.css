@@ -162,17 +162,19 @@ html.dark .chip[aria-pressed=true] { background: rgb(31 102 88); }
 .wissen-hint { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 10px 6px 10px 14px; border-radius: 16px; background: rgb(var(--bg-elevated)); font-size: 15px; line-height: 1.4; }
 .wissen-hint p { flex: 1; }
 .wissen-hint button { min-height: 44px; padding: 0 10px; font-weight: 600; color: rgb(var(--accent)); }
-.tile-picture { position: relative; aspect-ratio: 4/5; border-radius: 18px; overflow: hidden; background: rgb(var(--bg-elevated)); }
-.tile-picture.is-wide { aspect-ratio: 4/3; }
-.tile-picture img { width: 100%; height: 100%; object-fit: cover; }
+.tile-picture { position: relative; border-radius: 18px; overflow: hidden; background: rgb(var(--bg-elevated)); }
+.tile-picture.is-waiting { animation: wait 1.4s ease-in-out infinite alternate; }
+.tile-picture img { width: 100%; height: 100%; object-fit: contain; animation: appear .25s ease-out; }
+.tile-picture img.is-cropped { object-fit: cover; }
+@keyframes appear { from { opacity: 0; } }
+.cover, .cover svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cover-source { position: absolute; left: 10px; top: 10px; max-width: calc(100% - 20px); padding: 3px 9px; border-radius: 99px; font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: rgb(12 26 22 / .5); color: #fff; }
 .tile-play { position: absolute; left: 10px; bottom: 10px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: rgb(10 20 17 / .62); color: #fff; }
 .tile-play svg { width: 13px; height: 13px; margin-left: 2px; }
-.tile-text { min-height: 128px; border-radius: 18px; padding: 14px; background: hsl(var(--h,160) 34% 91%); display: flex; flex-direction: column; gap: 7px; }
-html.dark .tile-text { background: hsl(var(--h,160) 20% 19%); }
+.tile-meta { margin-top: 3px; display: flex; font-size: 11.5px; color: rgb(var(--text-muted)); white-space: pre; }
+.tile-source { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tile-words { margin-top: 3px; font-size: 13px; line-height: 1.4; color: rgb(var(--text-muted)); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .tile h3 { font-size: 14.5px; line-height: 1.32; font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-.tile-text h3 { font-size: 15.5px; -webkit-line-clamp: 5; }
-.tile-text p { font-size: 13px; line-height: 1.45; opacity: .82; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
-.tile-meta { margin-top: auto; font-size: 12px; color: rgb(var(--text-muted)); }
 .tile-body { padding: 8px 4px 0; }
 .tile-spoken { margin-top: 5px; font-size: 12.5px; line-height: 1.4; color: rgb(var(--text-muted)); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 mark { background: rgb(253 224 130 / .75); color: inherit; border-radius: 3px; }

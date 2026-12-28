@@ -259,7 +259,7 @@ test('every tile shows when it was saved, archived links their own date', async 
   await backend(page, state.answer)
   await login(page)
   const meta = text => page.locator('.tile', { hasText: text }).locator('.tile-meta')
-  await expect(meta('Kartoffelbrot')).toHaveText('20.12.2026 · Mara')
+  await expect(meta('Kartoffelbrot')).toHaveText('20.12.2026 · Facebook · Mara')
   await expect(meta('Werkbank')).toHaveText('13.12.2026 · beispiel.ch · Mara')
   await expect(meta('Kastanien')).toHaveText('Datum offen · bastelseite.example.com · Mara')
   await expect(page.locator('.tile h3', { hasText: 'Werkbank' })).toHaveText('Werkbank selber bauen')
@@ -377,6 +377,79 @@ test('an entry that no longer matches leaves long search results, the rest and t
   await expect(page.getByText('Etwas anderes')).toHaveCount(0)
   await expect(page.getByRole('status')).toContainText('44 Treffer')
   expect(await page.evaluate(() => scrollY)).toBeGreaterThan(place - 400)
+})
+
+test('every tile has a picture: the real one uncropped, otherwise a cover that fits the subject', async ({ page }) => {
+  const state = world()
+  const link = (n, title, url, live) => ({ type: 'link', id: id(n), title, url, live, excerpt: `Quelle · Linkarchiv · K-1234ab${n} · Gesendet am 21.11.2026`, preview_path: null, topics: [], created_at: '2026-12-28T10:00:00Z', mine: true, owner_name: 'Mara' })
+  state.items = [
+    link(20, '21.11.2026 · Prompts für das neue Modell', 'https://x.com/beispielkonto/status/2122778563829174468'),
+    link(21, 'Sprachmodell erklärt', 'https://www.youtube.com/watch?v=abcdefghijk'),
+    link(22, 'CVE-2026-0001 · Sicherheitsupdate prüfen', 'https://sicher.example.com/a'),
+    link(23, 'Breites Seitenbild', 'https://breit.example.com/a', [1200, 630]),
+    link(24, 'Drei Agenten im Team', 'https://x.com/beispielkonto/status/2122778563829174469'),
+    link(25, 'Hohes Seitenbild', 'https://hoch.example.com/a', [600, 1000]),
+    link(26, 'Fünfachs-Bearbeitung · CAM-Software', 'https://x.com/i/status/2122778563829174470'),
+    link(27, 'Bild kaputt', 'https://kaputt.example.com/a', 'weg'),
+    ...state.items.slice(0, 6),
+    link(28, 'Negative Strompreise', 'https://strom.example.com/a'), link(29, 'Kurs zur Schaltungstechnik', 'https://kurs.example.com/a'),
+  ].map(item => ({ ...item, live_picture: ['video', 'link'].includes(item.type) }))
+  const asked = []
+  const art = (w, h) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="#d7c6a8"/><rect x="2%" y="2%" width="96%" height="96%" fill="none" stroke="#7a5b2e" stroke-width="12"/><text x="50%" y="52%" font-size="${w / 9}" text-anchor="middle">Seitenbild</text></svg>`
+  await backend(page, (path, method, body, url) => {
+    if (path === '/functions/v1/knowledge-inbox') {
+      asked.push(...body.ids)
+      return { results: body.ids.map(one => { const live = state.items.find(item => item.id === one)?.live; return { id: one, picture: live ? `https://bilder.example.com/${live === 'weg' ? live : live.join('x')}` : null } }) }
+    }
+    return state.answer(path, method, body, url)
+  })
+  await page.route(/^https:\/\/(i\.ytimg\.com|bilder\.example\.com)\//, route => {
+    const [, w, h] = route.request().url().match(/(\d+)x(\d+)/) || [0, 480, 360]
+    return route.request().url().includes('weg') ? route.fulfill({ status: 404 }) : route.fulfill({ contentType: 'image/svg+xml', body: art(+w, +h) })
+  })
+  await login(page)
+  const tile = text => page.locator('.tile', { hasText: text }), motif = text => tile(text).locator('.cover')
+  await expect(motif('Sicherheitsupdate')).toHaveAttribute('data-motif', 'shield')
+  await expect(motif('Drei Agenten')).toHaveAttribute('data-motif', 'nodes')
+  await expect(motif('Drei Agenten')).toContainText('X · @beispielkonto')
+  await expect(motif('Fünfachs')).toHaveAttribute('data-motif', 'cube')
+  await expect(motif('Bild kaputt')).toBeVisible()
+  await expect(tile('Sprachmodell erklärt').locator('img')).toHaveAttribute('src', 'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg')
+  // Pictures keep their own proportions.
+  for (const [text, shape] of [['Breites Seitenbild', 1200 / 630], ['Hohes Seitenbild', .6], ['Sprachmodell', 16 / 9]]) {
+    const box = await tile(text).locator('.tile-picture').boundingBox()
+    expect(Math.abs(box.width / box.height - shape)).toBeLessThan(.03)
+  }
+  await expect(page.locator('.tile-picture.is-waiting')).toHaveCount(0)
+  for (const one of await page.locator('.tile-picture').all()) expect(await one.locator('img, .cover').count()).toBe(1)
+  // Posts on X and YouTube videos need no request of ours.
+  expect(asked).not.toContain(id(20)); expect(asked).not.toContain(id(21))
+  await page.setViewportSize({ width: 390, height: 1900 })
+  await shot(page, 'wissen-bilder')
+})
+
+test('pictures that arrive late do not move what is being read', async ({ page }) => {
+  const state = world()
+  state.items = Array.from({ length: 24 }, (_, n) => ({ type: 'link', id: id(30 + n), title: `Seite ${n}`, url: `https://seite${n}.example.com/`, live_picture: true, excerpt: null, preview_path: null, topics: [], created_at: '2026-12-28T10:00:00Z', mine: true, owner_name: 'Mara' }))
+  let release
+  const held = new Promise(done => { release = done })
+  await backend(page, async (path, method, body, url) => {
+    if (path !== '/functions/v1/knowledge-inbox') return state.answer(path, method, body, url)
+    await held
+    return { results: body.ids.map(one => ({ id: one, picture: `https://bilder.example.com/${one}` })) }
+  })
+  await page.route('https://bilder.example.com/**', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="1000"><rect width="600" height="1000" fill="#a87"/></svg>' }))
+  await login(page)
+  await expect(page.locator('.tile')).toHaveCount(24)
+  await page.addStyleTag({ content: '* { overflow-anchor: none !important }' }) // As in Safari.
+  const read = page.locator('.tile', { hasText: 'seite12.' })
+  await read.evaluate(tile => window.scrollBy(0, tile.getBoundingClientRect().top - 170))
+  const top = async () => Math.round((await read.boundingBox()).y)
+  const before = await top()
+  release()
+  await expect(read.locator('img')).toBeVisible()
+  await expect(page.locator('.tile img')).toHaveCount(24)
+  expect(Math.abs(await top() - before)).toBeLessThanOrEqual(1)
 })
 
 test('the app also works before the library migration is installed', async ({ page }) => {

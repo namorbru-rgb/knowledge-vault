@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import HubIcon from '../components/HubIcon'
 import Highlight from '../components/Highlight'
 import AiPrompt from '../components/AiPrompt'
+import Cover from '../components/Cover'
 import TileMenu, { useLongPress } from '../components/TileMenu'
 import { family } from '../lib/family'
-import { library, accountEpoch, archiveLine, onLibraryChange, onLibraryReturn, pictureKey, pictures, savedOn, sourceName, titleOf, topicHue } from '../lib/library'
+import { library, accountEpoch, archiveLine, onLibraryChange, onLibraryReturn, pictureKey, pictures, savedOn, sourceName, titleOf, forgetPicture } from '../lib/library'
+import { coverOf } from '../lib/cover'
+import { WIDE, shapeOf, youtubeStill } from '../lib/pictureShape'
 
 // Merkt sich Suche, Ergebnisse und Position, damit «Zurück» am selben Ort landet.
 let remembered = null
@@ -27,29 +30,39 @@ async function loadPeople() {
   return people.length > 1 ? people.sort((a, b) => b.mine - a.mine || a.name.localeCompare(b.name)) : []
 }
 
-/** Kurz tippen öffnet den Link, ohne Link die Ansicht. Lange drücken öffnet das Menü. */
-function Tile({ item, image, query, onMenu }) {
+/** Beiträge auf X geben kein Bild heraus; mit Titel braucht es dafür keine Abfrage. */
+const withoutPicture = item => item.title && /^https?:\/\/([a-z]+\.)?(x|twitter)\.com\/[^/]+\/status\//.test(item.url || '')
+/** Schlüssel des Bildes einer Karte; null, wenn es sicher keines gibt. */
+function pictureOf(item) {
+  if (item.preview_path) return item.preview_path
+  if (youtubeStill(item.url)) return `still:${item.id}`
+  return withoutPicture(item) ? null : pictureKey(item)
+}
+
+/** Kurz tippen öffnet den Link, ohne Link die Ansicht. Lange drücken öffnet das Menü.
+ *  `image`: undefined = wird noch geholt, null = es gibt keines, sonst { url, shape }. */
+function Tile({ item, image, query, onMenu, onBroken }) {
   const press = useLongPress(() => onMenu(item))
-  const [broken, setBroken] = useState(false)
+  const box = useRef(null)
   const date = savedOn(item), archived = archiveLine(item)
   // Das Datum steht unten auf der Karte, im Titel des Linkarchivs braucht es keines.
   const title = archived ? titleOf(item).replace(/^[\d.+ ]*\d{4} · /, '') : titleOf(item)
-  const picture = image && !broken
-  const meta = [date, item.type === 'note' ? 'Notiz' : item.type === 'photo' ? 'Foto' : sourceName(item.url), item.owner_name].filter(Boolean).join(' · ')
-  const spoken = item.spoken && <p className="tile-spoken">Im Video gesagt: «<Highlight text={item.spoken.text} query={query} />»</p>
+  const wanted = image ? image.shape : image === null ? coverOf(item).ratio : item.type === 'link' ? 1.9 : .8
+  const [shape, setShape] = useState(wanted)
+  // Was schon unter der Suche oder darüber liegt, behält seine Höhe. Sonst springt die Liste unter dem Finger.
+  useLayoutEffect(() => { if (window.scrollY < 1 || box.current.getBoundingClientRect().top > 160) setShape(wanted) }, [wanted])
+  const source = item.type === 'note' ? 'Notiz' : item.type === 'photo' ? 'Foto' : sourceName(item.url)
   const inside = <>
-    {picture ? <>
-      <div className={`tile-picture ${item.type === 'link' ? 'is-wide' : ''}`}>
-        <img src={image} alt="" loading="lazy" onError={() => setBroken(true)} />
-        {item.type === 'video' && <span className="tile-play"><svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2 0.500v11l9-5.500z" /></svg></span>}
-      </div>
-      <div className="tile-body"><h3><Highlight text={title} query={query} /></h3><p className="tile-meta mt-1">{[date, item.owner_name].filter(Boolean).join(' · ')}</p>{spoken}</div>
-    </> : <div className="tile-text" style={{ '--h': topicHue(item.topics) }}>
+    <div ref={box} className={`tile-picture ${image === undefined ? 'is-waiting' : ''}`} style={{ aspectRatio: shape }}>
+      {image ? <img src={image.url} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className={image.crop ? 'is-cropped' : ''} onError={() => onBroken(item)} /> : image === null && <Cover item={item} />}
+      {(item.type === 'video' || image?.crop) && image !== undefined && <span className="tile-play"><svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2 0.500v11l9-5.500z" /></svg></span>}
+    </div>
+    <div className="tile-body">
       <h3><Highlight text={title} query={query} /></h3>
-      {item.excerpt && !archived && item.excerpt.trim() !== title && !spoken && <p><Highlight text={item.excerpt} query={query} /></p>}
-      {spoken}
-      <span className="tile-meta">{meta}</span>
-    </div>}
+      {item.type === 'note' && item.excerpt && item.excerpt.trim() !== title && !item.spoken && <p className="tile-words"><Highlight text={item.excerpt} query={query} /></p>}
+      {item.spoken && <p className="tile-spoken">Im Video gesagt: «<Highlight text={item.spoken.text} query={query} />»</p>}
+      <p className="tile-meta"><span>{date && `${date} · `}</span><span className="tile-source">{source}</span><span>{item.owner_name && ` · ${item.owner_name}`}</span></p>
+    </div>
   </>
   return <div className="tile">
     {item.url ? <a className="tile-open" href={item.url} target="_blank" rel="noopener noreferrer" draggable={false} {...press}>{inside}</a>
@@ -149,13 +162,23 @@ export default function WissenPage() {
   useEffect(() => onLibraryReturn(() => refresh()), [refresh])
   useEffect(() => { let alive = true; loadPeople().then(found => alive && setPeople(found)).catch(() => {}); return () => { alive = false } }, [])
 
-  // Bilder zu neuen Einträgen holen; die Adressen sind einen Tag gültig.
+  // Bilder holen und ausmessen, bevor sie erscheinen. Was keines hat, bekommt sofort sein Titelbild.
   useEffect(() => {
     let alive = true
-    const keys = result.items.map(pictureKey).filter(Boolean)
-    if (keys.length) pictures(keys, found => alive && setImages(found)).catch(() => {})
+    const put = (key, image) => alive && setImages(old => (old[key]?.url === image?.url && key in old ? old : { ...old, [key]: image }))
+    const show = async (key, url) => { const shape = await shapeOf(key, url); put(key, shape ? { url, shape } : null); if (!shape) forgetPicture(key) }
+    const keys = []
+    for (const item of result.items) {
+      const key = pictureOf(item), still = key?.startsWith('still:') && youtubeStill(item.url)
+      if (still) { if (images[key] === undefined) shapeOf(key, still).then(shape => put(key, shape ? { url: still, shape: WIDE, crop: true } : null)) }
+      else if (key) keys.push(key)
+    }
+    const started = new Set()
+    const part = found => Object.entries(found).forEach(([key, url]) => { if (!started.has(key)) { started.add(key); show(key, url) } })
+    if (keys.length) pictures(keys, part).catch(() => ({})).then(found => { part(found); keys.forEach(key => { if (!found[key]) put(key, null) }) })
     return () => { alive = false }
-  }, [result.items])
+  }, [result.items]) // eslint-disable-line react-hooks/exhaustive-deps
+  const broken = useCallback(item => { const key = pictureOf(item); forgetPicture(key); setImages(old => ({ ...old, [key]: null })) }, [])
 
   useEffect(() => {
     let scroll = window.scrollY
@@ -210,7 +233,7 @@ export default function WissenPage() {
     {error && <div role="alert" className="hub-feedback-error mt-3 flex items-center justify-between gap-3"><span>{error}</span><button className="font-semibold min-h-[44px]" onClick={() => fetchList(query, topic, owner)}>Neu laden</button></div>}
     {searching && !loading && result.total > 0 && <p className="text-sm text-muted mt-2" role="status">{result.fuzzy ? `Nichts Genaues zu «${shownQuery}». Das kommt dem am nächsten:` : `${result.total} Treffer zu «${shownQuery}»`}</p>}
     {loading && !result.items.length ? <div className="wall" aria-label="Lädt">{Array.from({ length: columns }, (_, c) => <div key={c}>{[220, 160, 240].map((height, i) => <div key={i} className="skeleton" style={{ height: height + (c % 2) * 30 }} />)}</div>)}</div>
-      : result.items.length ? <div className="wall" style={{ opacity: loading ? .55 : 1 }}>{wall.map((column, c) => <div key={c}>{column.map(item => <Tile key={item.id} item={item} image={images[pictureKey(item)]} query={shownQuery} onMenu={openMenu} />)}</div>)}</div>
+      : result.items.length ? <div className="wall" style={{ opacity: loading ? .55 : 1 }}>{wall.map((column, c) => <div key={c}>{column.map(item => <Tile key={item.id} item={item} image={pictureOf(item) ? images[pictureOf(item)] : null} query={shownQuery} onMenu={openMenu} onBroken={broken} />)}</div>)}</div>
       : !error && !loading && <div className="text-center py-16 px-6 text-muted">
         <p className="text-fg font-semibold text-lg">{searching ? `Nichts zu «${shownQuery}» ${person ? `bei ${person.name} ` : ''}gefunden` : topic ? 'Hier ist noch nichts' : person && !person.mine ? `Von ${person.name} ist hier noch nichts` : 'Noch nichts gemerkt'}</p>
         <p className="mt-2">{searching ? 'Versuch es mit einem anderen oder kürzeren Wort.' : person && !person.mine ? `Sobald ${person.name} etwas merkt und mit dir teilt, erscheint es hier.` : 'Tippe unten auf das Plus und füge einen Link ein.'}</p>
