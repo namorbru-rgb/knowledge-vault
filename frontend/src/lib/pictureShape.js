@@ -10,15 +10,22 @@ function keep(key, shape) {
 }
 export function forgetShapes() { known = {}; clearTimeout(saving); try { localStorage.removeItem(KEY) } catch {} }
 
-const measuring = new Map()
+// Höchstens sechs auf einmal und von oben nach unten, damit Sichtbares nicht auf Bilder weiter unten wartet.
+const measuring = new Map(), queue = []
+let open = 0
+function next() {
+  if (open >= 6 || !queue.length) return
+  open += 1
+  const { url, done } = queue.shift(), image = new Image()
+  const finish = shape => { if (!measuring.has(url)) return; clearTimeout(limit); open -= 1; measuring.delete(url); done(shape); next() }
+  const limit = setTimeout(() => finish(0), 15000) // Ein hängender Server hält die Reihe nicht auf.
+  image.referrerPolicy = 'no-referrer'
+  image.onload = () => finish(image.naturalWidth < 140 ? 0 : image.naturalWidth / image.naturalHeight) // Winzige Bilder sind Platzhalter oder Symbole.
+  image.onerror = () => finish(0)
+  image.src = url
+}
 const measure = url => {
-  if (!measuring.has(url)) measuring.set(url, new Promise(done => {
-    const image = new Image()
-    image.referrerPolicy = 'no-referrer'
-    image.onload = () => done(image.naturalWidth < 140 ? 0 : image.naturalWidth / image.naturalHeight) // Winzige Bilder sind Platzhalter oder Symbole.
-    image.onerror = () => done(0)
-    image.src = url
-  }).then(shape => { measuring.delete(url); return shape }))
+  if (!measuring.has(url)) { measuring.set(url, new Promise(done => queue.push({ url, done }))); next() }
   return measuring.get(url)
 }
 /** Breite durch Höhe, oder 0, wenn sich das Bild nicht zeigen lässt. Extreme Formate werden begrenzt. */
