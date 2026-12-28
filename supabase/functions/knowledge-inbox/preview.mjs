@@ -78,6 +78,39 @@ export function readPost({ author_name: author, html }) {
   return { image: null, title, description: text.slice(0, 4000) || null }
 }
 
+const FACEBOOK = /(^|\.)(facebook\.com|fb\.watch)$/
+export const isFacebook = raw => FACEBOOK.test(publicUrl(raw)?.hostname || '')
+/** The post itself, from the address a share link led to, even if that was the login page. */
+export function facebookPost(address) {
+  let url = publicUrl(address)
+  if (url && /^\/login/.test(url.pathname)) url = publicUrl(url.searchParams.get('next') || '')
+  if (!url || !/(^|\.)facebook\.com$/.test(url.hostname) || /^\/(login|share\/|$)/.test(url.pathname)) return null
+  const post = url.searchParams.get('story_fbid'), page = url.searchParams.get('id')
+  if (post && page) return `https://www.facebook.com/${page}/posts/${post}/`
+  const kept = ['v', 'fbid'].filter(name => url.searchParams.get(name)).map(name => `${name}=${encodeURIComponent(url.searchParams.get(name))}`).join('&')
+  return `https://www.facebook.com${url.pathname}${kept ? `?${kept}` : ''}`
+}
+/** Author, text and picture from Facebook's public embed of a post or video. */
+export function readEmbed(html) {
+  const body = String(html || ''), attribute = (tag, name) => decode(tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1] || '')
+  const pictures = [...body.matchAll(/<img\b[^>]*\ssrc="https:\/\/[^"]*fbcdn\.net\/v\/[^>]*>/g)].map(([tag]) => ({ url: attribute(tag, 'src'), name: attribute(tag, 'aria-label') }))
+  // The small round picture carries the author's name and is not part of the post.
+  const isAuthor = p => p.name || /_[sp]\d{2}x\d{2}_/.test(p.url)
+  const author = pictures.find(p => p.name)?.name || null
+  const start = body.indexOf('data-testid="post_message"')
+  let text = ''
+  if (start >= 0) {
+    text = body.slice(body.indexOf('>', start) + 1).split(/<span class="text_exposed_hide">\s*<span class="text_exposed_link"|<table\b|<script\b/)[0]
+    text = decode(text.replace(/<span class="text_exposed_hide">[^<]*<\/span>/g, '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n\n').replace(/<[^>]*>/g, ''))
+      .replace(/[ \t]*\n[ \t]*/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+  }
+  return {
+    image: publicUrl(pictures.find(p => !isAuthor(p))?.url || '')?.href || null,
+    title: text.split('\n')[0].replace(/(\s*#[^\s#]+)+\s*$/, '').trim().slice(0, 200) || (author ? `Beitrag von ${author}` : null),
+    description: text.slice(0, 4000) || null,
+  }
+}
+
 /** Follows redirects itself so every hop is checked, and stops at `limit` bytes. */
 async function load(raw, accept, limit, fetcher, truncate) {
   let url = publicUrl(raw)
@@ -131,6 +164,13 @@ export async function fetchPreview(raw, fetcher = fetch) {
   } else {
     const page = await load(url.href, 'text/html', 400000, fetcher, true).catch(() => null)
     if (page?.type.includes('html')) found = readPreview(new TextDecoder().decode(page.bytes), page.url)
+    // Many posts lead to the login page although they are public; the embed still shows them.
+    const post = FACEBOOK.test(url.hostname) && !(found.image && found.title) && facebookPost(page?.url || url.href)
+    if (post) {
+      const embed = await load(`https://www.facebook.com/plugins/post.php?show_text=true&width=500&href=${encodeURIComponent(post)}`, 'text/html', 1500000, fetcher, true).catch(() => null)
+      const shown = embed ? readEmbed(new TextDecoder().decode(embed.bytes)) : {}
+      found = { image: found.image || shown.image || null, title: found.title || shown.title || null, description: found.description || shown.description || null }
+    }
   }
   let picture = null
   if (found.image) {
