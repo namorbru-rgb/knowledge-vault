@@ -4,6 +4,16 @@
 // die Version hoch.
 export const changelog = [
   {
+    date: '2026-12-28',
+    title: 'Dokumente mit Vorschau und mehreren Seiten',
+    changes: [
+      'Deine Dokumente stehen zuoberst, jedes mit Vorschaubild. Neues erfasst du mit dem Plus',
+      'Ein Dokument kann mehrere Fotos oder Seiten haben, zum Beispiel Vorder- und Rückseite eines Ausweises',
+      'Schon einzeln gespeicherte Seiten lassen sich zusammenfügen und wieder trennen',
+      'Nur medizinische Dokumente lassen sich mit Gesundheitseinträgen verknüpfen',
+    ],
+  },
+  {
     date: '2026-12-27',
     title: 'Wissen nach Person',
     changes: [

@@ -4,6 +4,8 @@ import { family, symptomCatalog, localDay } from '../lib/family'
 import { parseHealthSentence } from '../lib/healthSentence'
 import { healthOverview, isOpenCase } from '../lib/healthOverview'
 import { deadlineText, remindedContracts } from '../lib/contracts'
+import { belongsToHealth, isPicture, pagesOf } from '../lib/documents'
+import DocumentViewer from '../components/DocumentViewer'
 import { careRows } from '../lib/careRecords'
 import HealthChat from '../components/health/HealthChat'
 import PersonOverview from '../components/health/PersonOverview'
@@ -25,14 +27,15 @@ export default function HealthPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [viewing, setViewing] = useState(null)
 
   async function load() {
     const [rows, persons, members, grants, doses, refs, userId] = await Promise.all([
       family.resources(), family.selectableProfiles(), family.members(),
       family.grants(), family.doses(), family.refs(), family.userId(),
     ])
-    // Verträge haben ihre eigene Seite und gehören nicht in die Gesundheit.
-    setData({ rows: rows.filter(r => r.kind !== 'contract'), persons, members, grants, doses, refs, userId, deadlines: remindedContracts(rows, localDay()) })
+    // Verträge und Ausweise haben ihre eigene Seite und gehören nicht in die Gesundheit.
+    setData({ rows: rows.filter(r => r.kind !== 'contract' && belongsToHealth(r, refs)), persons, members, grants, doses, refs, userId, deadlines: remindedContracts(rows, localDay()) })
     setPersonId(current => (persons.some(p => p.id === current) ? current
       : persons.find(p => p.profile_owner_id === userId && p.fh_kind === 'self')?.id || persons[0]?.id || ''))
   }
@@ -98,7 +101,7 @@ export default function HealthPage() {
       if (tab) tab.location.replace(url); else throw new Error('Bitte Pop-ups für Dokumente erlauben.')
     } catch (err) { tab?.close(); setError(err.message) }
   }
-  const openDocument = row => openFile(() => family.openDocument(row))
+  const openDocument = row => (pagesOf(row).length > 1 || isPicture(row) ? setViewing(row) : openFile(() => family.openDocument(row)))
   const createCase = row => family.createForPerson({
     person_id: row.person_id, kind: 'case', title: row.title, occurred_at: row.occurred_at,
     details: { notes: '', status: 'active', body_region: row.details?.body_region || null, side: row.details?.side || null },
@@ -135,5 +138,6 @@ export default function HealthPage() {
         </div>}
       </details>
     </>}
+    {viewing && <DocumentViewer row={viewing} onClose={() => setViewing(null)} />}
   </div>
 }
