@@ -85,7 +85,8 @@ export default function WissenPage() {
       if (ticket !== run.current) return
       setResult(old => {
         const fresh = new Set(data.items.map(item => item.id))
-        const deeper = old.items.length > data.items.length && data.has_more
+        // Nur anhängen, wenn beides aneinander anschliesst; sonst fehlte etwas dazwischen.
+        const deeper = old.items.length > data.items.length && data.has_more && old.items.some(item => fresh.has(item.id))
         return { ...empty, ...data, items: deeper ? [...data.items, ...old.items.filter(item => !fresh.has(item.id))] : data.items, has_more: deeper ? old.has_more : data.has_more }
       })
       setError('')
