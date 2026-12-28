@@ -146,6 +146,14 @@ language sql stable security definer set search_path = '' as $$
   ) x
 $$;
 
+-- Übernommenes Linkarchiv: Es zählt das Datum von damals, nicht der Tag der Übernahme. Ohne Datum null, also ganz am Schluss.
+create or replace function fh_private.kv_saved_at(p_summary text, p_created timestamptz) returns timestamptz
+language sql stable set search_path = '' as $$
+  select case when p_summary ~ '^[^\n]* · Linkarchiv · K-[0-9a-f]{8}'
+    then to_date(substring(p_summary from '[0-9]{2}\.[0-9]{2}\.[0-9]{4}'), 'DD.MM.YYYY')::timestamp at time zone 'Europe/Zurich'
+    else p_created end
+$$;
+
 create or replace function fh_private.kv_items(p_owners uuid[])
 returns table (type text, id uuid, owner_id uuid, title text, body text, url text, preview_path text,
   topics text[], created_at timestamptz, search_text text, transcript_status text)
@@ -159,7 +167,7 @@ language sql stable security definer set search_path = '' as $$
     from public.kv_videos v where v.user_id = any(p_owners)
     union all
     select 'link', l.id, l.user_id, fh_private.kv_clean_title(l.title, l.description, l.url),
-      coalesce(nullif(l.summary, ''), l.description), l.url, l.preview_path, l.topics, l.created_at, l.search_text, null,
+      coalesce(nullif(l.summary, ''), l.description), l.url, l.preview_path, l.topics, fh_private.kv_saved_at(l.summary, l.created_at), l.search_text, null,
       fh_private.kv_url_key(l.url)
     from public.kv_links l where l.user_id = any(p_owners)
     union all

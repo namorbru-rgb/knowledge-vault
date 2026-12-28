@@ -23,6 +23,22 @@ function useColumns() {
   return columns
 }
 
+/** Verteilt die Einträge der Reihe nach auf die jeweils kürzeste Spalte, damit das Neueste überall oben steht.
+ *  Wer einen Platz hat, behält ihn: Nachgeladenes verschiebt nichts. */
+function useWall(items, columns, shapeFor) {
+  const kept = useRef({ ids: [], places: [], heights: [], columns: 0 })
+  const last = kept.current
+  const same = last.columns === columns && last.ids.every((id, i) => items[i]?.id === id)
+  const now = same ? last : { ids: [], places: [], heights: Array(columns).fill(0), columns }
+  if (now.ids.length < items.length) for (const item of items.slice(now.ids.length)) {
+    const place = now.heights.indexOf(Math.min(...now.heights))
+    now.heights[place] += 1 / shapeFor(item) + .24 + .11 * Math.min(3, Math.ceil(titleOf(item).length / 21)) // Bild, Datum, Titelzeilen; Einheit ist die Spaltenbreite.
+    now.ids.push(item.id); now.places.push(place)
+  }
+  kept.current = now
+  return Array.from({ length: columns }, (_, c) => items.filter((_, i) => now.places[i] === c))
+}
+
 /** Wessen Wissen es gibt: zuerst das eigene, dann das der Familie. Allein braucht es keine Auswahl. */
 async function loadPeople() {
   const [own, members] = await Promise.all([family.userId(), family.members()])
@@ -39,6 +55,8 @@ function pictureOf(item) {
   return withoutPicture(item) ? null : pictureKey(item)
 }
 
+const shapeFor = (item, image) => (image ? image.shape : image === null ? coverOf(item).ratio : item.type === 'link' ? 1.9 : .8)
+
 /** Kurz tippen öffnet den Link, ohne Link die Ansicht. Lange drücken öffnet das Menü.
  *  `image`: undefined = wird noch geholt, null = es gibt keines, sonst { url, shape }. */
 function Tile({ item, image, query, onMenu, onBroken }) {
@@ -47,7 +65,7 @@ function Tile({ item, image, query, onMenu, onBroken }) {
   const date = savedOn(item), archived = archiveLine(item)
   // Das Datum steht unten auf der Karte, im Titel des Linkarchivs braucht es keines.
   const title = archived ? titleOf(item).replace(/^[\d.+ ]*\d{4} · /, '') : titleOf(item)
-  const wanted = image ? image.shape : image === null ? coverOf(item).ratio : item.type === 'link' ? 1.9 : .8
+  const wanted = shapeFor(item, image)
   const [shape, setShape] = useState(wanted)
   // Was schon unter der Suche oder darüber liegt, behält seine Höhe. Sonst springt die Liste unter dem Finger.
   useLayoutEffect(() => { if (window.scrollY < 1 || box.current.getBoundingClientRect().top > 160) setShape(wanted) }, [wanted])
@@ -208,7 +226,7 @@ export default function WissenPage() {
     return () => watch.disconnect()
   }, [result.items.length, result.has_more, loading, loadMore])
 
-  const wall = Array.from({ length: columns }, (_, c) => result.items.filter((_, i) => i % columns === c))
+  const wall = useWall(result.items, columns, item => shapeFor(item, pictureOf(item) ? images[pictureOf(item)] : null))
   const searching = !!shownQuery.trim()
   const person = people.find(p => p.id === owner)
   return <div className="wissen">
