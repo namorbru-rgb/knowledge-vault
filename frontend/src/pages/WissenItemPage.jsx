@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from 'react-rout
 import HubIcon from '../components/HubIcon'
 import Highlight, { words } from '../components/Highlight'
 import { TOPICS, change, forget, library, libraryChanged, photoUrl, pictureKey, pictures, sourceName, titleOf, topicHue } from '../lib/library'
+import Insight, { useInsight } from '../components/Insight'
 import { transcriptMessage } from '../lib/transcriptStatus'
 
 // Fasst die kurzen Untertitel-Stücke zu lesbaren Absätzen zusammen.
@@ -71,7 +72,10 @@ export default function WissenItemPage() {
     catch { setError('Löschen hat nicht geklappt. Bitte nochmals versuchen.') }
   }
 
-  const transcript = useMemo(() => paragraphs(item?.segments || []), [item?.segments])
+  const insight = useInsight(type, id)
+  // Bei YouTube stammt der gesprochene Text aus der Auswertung.
+  const spokenText = insight.data?.transcript
+  const transcript = useMemo(() => (item?.segments?.length ? paragraphs(item.segments) : (spokenText || '').split(/\n+/).map(text => text.trim()).filter(Boolean)), [item?.segments, spokenText])
   const wanted = words(query)
   const fold = text => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   const hitIndex = wanted.length ? transcript.findIndex(text => wanted.some(word => fold(text).includes(word))) : -1
@@ -97,7 +101,10 @@ export default function WissenItemPage() {
 
     {type !== 'note' && <h1 className="text-[23px] leading-snug font-bold break-words"><Highlight text={heading} query={query} /></h1>}
     {item.url && <a href={item.url} target="_blank" rel="noopener noreferrer" className="hub-button flex items-center justify-center">{type === 'video' ? `Video bei ${source} ansehen` : `${source} öffnen`}</a>}
-    {description && <div className="reading whitespace-pre-line"><Highlight text={description} query={query} /></div>}
+    <Insight {...insight} query={query} />
+    {description && (insight.data?.result?.zusammenfassung
+      ? <details className="hub-more" open={wanted.length > 0 && wanted.some(word => fold(description).includes(word))}><summary>Originaltext lesen</summary><div className="reading whitespace-pre-line mt-3"><Highlight text={description} query={query} /></div></details>
+      : <div className="reading whitespace-pre-line"><Highlight text={description} query={query} /></div>)}
 
     {type === 'photo' ? null : item.mine ? <section>
       <label htmlFor="note" className={type === 'note' ? 'sr-only' : 'font-semibold text-lg'}>{type === 'note' ? 'Notiz' : 'Meine Notiz'}</label>
@@ -105,7 +112,7 @@ export default function WissenItemPage() {
       <p className="text-sm text-muted h-5" role="status">{noteState}</p>
     </section> : note && <section><h2 className="font-semibold text-lg">Notiz von {item.owner_name}</h2><p className="reading whitespace-pre-line mt-2">{note}</p></section>}
 
-    {type === 'video' && item.segments && <section>
+    {type === 'video' && (item.segments || transcript.length > 0) && <section>
       <h2 className="font-semibold text-lg mb-2">Was im Video gesagt wird</h2>
       {transcript.length ? <>
         <div className="reading">{(long ? transcript.slice(0, 2) : transcript).map((text, i) => <p key={i}><Highlight text={text} query={query} /></p>)}</div>
