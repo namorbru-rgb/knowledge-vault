@@ -4,11 +4,12 @@ import HubIcon from '../components/HubIcon'
 import Highlight from '../components/Highlight'
 import AiPrompt from '../components/AiPrompt'
 import { family } from '../lib/family'
-import { library, accountEpoch, onLibraryChange, pictureKey, pictures, sourceName, titleOf, topicHue } from '../lib/library'
+import { library, accountEpoch, onLibraryChange, onLibraryReturn, pictureKey, pictures, sourceName, titleOf, topicHue } from '../lib/library'
 
 // Merkt sich Suche, Ergebnisse und Position, damit «Zurück» am selben Ort landet.
 let remembered = null
 onLibraryChange(() => { if (remembered) remembered.stale = true })
+onLibraryReturn(() => { if (remembered) remembered.returned = true })
 const empty = { items: [], topics: [], total: 0, has_more: false, fuzzy: false }
 
 function useColumns() {
@@ -62,6 +63,8 @@ export default function WissenPage() {
   const [error, setError] = useState('')
   const run = useRef(0), first = useRef(true), more = useRef(null), loadingMore = useRef(false)
   const columns = useColumns()
+  const state = useRef(null)
+  state.current = { query, topic, owner, people, result }
 
   const fetchList = useCallback(async (text, chosen, person) => {
     const ticket = ++run.current
@@ -73,17 +76,35 @@ export default function WissenPage() {
     finally { if (ticket === run.current) setLoading(false) }
   }, [])
 
+  // Beim Zurückkommen im Hintergrund auffrischen: Neues kommt oben dazu, der Ort bleibt, Fehler stören nicht.
+  const refresh = useCallback(async (retry = true) => {
+    const ticket = run.current
+    const { query: text, topic: chosen, owner: person } = state.current
+    try {
+      const data = await library.list({ query: text, topic: chosen, owner: person })
+      if (ticket !== run.current) return
+      setResult(old => {
+        const fresh = new Set(data.items.map(item => item.id))
+        // Nur anhängen, wenn beides aneinander anschliesst; sonst fehlte etwas dazwischen.
+        const deeper = old.items.length > data.items.length && data.has_more && old.items.some(item => fresh.has(item.id))
+        return { ...empty, ...data, items: deeper ? [...data.items, ...old.items.filter(item => !fresh.has(item.id))] : data.items, has_more: deeper ? old.has_more : data.has_more }
+      })
+      setError('')
+    } catch { if (retry) setTimeout(() => { if (ticket === run.current) refresh(false) }, 2000) } // Das Netz ist nach dem Aufwachen oft noch nicht da.
+  }, [])
+
   useEffect(() => { if (new URLSearchParams(window.location.search).get('open') === 'health') navigate('/health', { replace: true, state: { reminder: true } }) }, [navigate])
   useEffect(() => {
     if (first.current) {
       first.current = false
-      if (start) { requestAnimationFrame(() => window.scrollTo(0, start.scroll)); if (start.stale) fetchList(query, topic, owner); return }
+      if (start) { requestAnimationFrame(() => window.scrollTo(0, start.scroll)); if (start.stale) fetchList(query, topic, owner); else if (start.returned) refresh(); return }
       fetchList(query, topic, owner); return
     }
     const wait = setTimeout(() => { window.scrollTo(0, 0); fetchList(query, topic, owner) }, 250)
     return () => clearTimeout(wait)
   }, [query, topic, owner]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => onLibraryChange(() => fetchList(query, topic, owner)), [query, topic, owner, fetchList])
+  useEffect(() => onLibraryReturn(() => refresh()), [refresh])
   useEffect(() => { let alive = true; loadPeople().then(found => alive && setPeople(found)).catch(() => {}); return () => { alive = false } }, [])
 
   // Bilder zu neuen Einträgen holen; die Adressen sind einen Tag gültig.
@@ -94,8 +115,6 @@ export default function WissenPage() {
     return () => { alive = false }
   }, [result.items])
 
-  const state = useRef(null)
-  state.current = { query, topic, owner, people, result }
   useEffect(() => {
     let scroll = window.scrollY
     const note = () => { if (window.location.pathname.replace(/\/$/, '') === '/knowledge-vault') scroll = window.scrollY }
