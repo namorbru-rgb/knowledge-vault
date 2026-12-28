@@ -103,6 +103,8 @@ needs her chosen address. Children remain profiles under a caregiver, without lo
   only filters; who may see what still depends on `fh_knowledge_shares`.
 - Facebook sends many public posts to its login page. `knowledge-inbox` then reads the public
   embed (`plugins/post.php`) of the post the share link leads to. No Facebook login is used.
+- Every tile shows a picture: the page's own one in its own proportions (measured once, `lib/pictureShape.js`),
+  the still of a YouTube video, or a drawn cover chosen by subject (`lib/cover.js`). X offers no public pictures.
 - Preview pictures from Facebook expire, so `knowledge-inbox` stores a copy in the
   private bucket `kv-previews` (`<owner>/<type>/<entry>`). Saving fetches it at once;
   the cron job `family-hub-previews` retries missing ones, at most five times each.

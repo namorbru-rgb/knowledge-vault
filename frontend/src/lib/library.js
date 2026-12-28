@@ -3,6 +3,7 @@ import { supabase as sb } from './supabase'
 import { api } from './api'
 import { before } from './libraryBefore'
 import { urlKey } from './urlKey'
+import { forgetShapes } from './pictureShape'
 
 export const TOPICS = ['Rezepte', 'Gesundheit', 'Basteln', 'Garten & Natur', 'Bewegung', 'Haut & Haare', 'Kinder', 'Haushalt', 'Seele & Schlaf', 'Geld & Recht']
 const HUES = { Rezepte: 28, Gesundheit: 158, Basteln: 268, 'Garten & Natur': 98, Bewegung: 205, 'Haut & Haare': 340, Kinder: 48, Haushalt: 190, 'Seele & Schlaf': 235, 'Geld & Recht': 218 }
@@ -41,7 +42,7 @@ export function savedOn(item) {
 export function sourceName(url) {
   try {
     const host = new URL(url).hostname.replace(/^(www|m|vm)\./, '')
-    return { 'facebook.com': 'Facebook', 'fb.watch': 'Facebook', 'youtube.com': 'YouTube', 'youtu.be': 'YouTube', 'instagram.com': 'Instagram', 'tiktok.com': 'TikTok' }[host] || host
+    return { 'facebook.com': 'Facebook', 'fb.watch': 'Facebook', 'youtube.com': 'YouTube', 'youtu.be': 'YouTube', 'instagram.com': 'Instagram', 'tiktok.com': 'TikTok', 'x.com': 'X', 'twitter.com': 'X', 'github.com': 'GitHub' }[host] || host
   } catch { return '' }
 }
 export function titleOf(item) {
@@ -53,7 +54,7 @@ export function titleOf(item) {
 }
 
 // Signierte Bildadressen gelten einen Tag und werden gemerkt, damit der Browser Bilder nicht neu lädt.
-const KEY = 'kv.previewUrls.2' // Neue Nummer: sucht Bilder nochmals, die früher nicht zu finden waren.
+const KEY = 'kv.previewUrls.3' // Neue Nummer: sucht Bilder nochmals, die früher nicht zu finden waren.
 const DAY = 86400
 let known
 function urls() {
@@ -62,10 +63,13 @@ function urls() {
   for (const [path, entry] of Object.entries(known)) if (!(entry?.until > now)) delete known[path]
   return known
 }
-export function forgetPictures() { known = {}; try { localStorage.removeItem(KEY) } catch {} }
+export function forgetPicture(key) { if (urls()[key]?.url) { delete known[key]; try { localStorage.setItem(KEY, JSON.stringify(known)) } catch {} } }
+export function forgetPictures() { forgetShapes(); known = {}; try { localStorage.removeItem(KEY) } catch {} }
 /** Woher das Bild eines Eintrags kommt; null, wenn es keines gibt. */
 export const pictureKey = item => item.preview_path || (item.type === 'photo' && item.mine ? `photo:${item.id}` : item.live_picture ? `live:${item.id}` : null)
 const waiting = new Map()
+/** Wie lange eine fremde Bildadresse gilt: bei Facebook steht es darin (`oe`), sonst eine Woche. Geht sie früher kaputt, holt `forgetPicture` sie neu. */
+const lasts = url => { const until = url.match(/[?&]oe=([0-9a-f]{8})/i)?.[1]; return Math.min(7 * DAY, until ? Math.max(60, parseInt(until, 16) - Date.now() / 1000 - 600) : 7 * DAY) }
 /** Liefert Adressen zu `pictureKey`. `onPart` meldet Bilder, sobald sie da sind. */
 export async function pictures(keys, onPart) {
   const cache = urls()
@@ -90,7 +94,7 @@ export async function pictures(keys, onPart) {
   for (let i = 0; i < live.length; i += 8) fetchPart(live.slice(i, i + 8), async part => {
     const { data } = await loadPreview(part.map(key => key.slice(5)))
     // Ohne Bild (z. B. nur nach Anmeldung sichtbar) erst morgen wieder versuchen.
-    for (const row of data?.results || []) store(`live:${row.id}`, row.picture || '', row.picture ? 3000 : DAY)
+    for (const row of data?.results || []) store(`live:${row.id}`, row.picture || '', row.picture ? lasts(row.picture) : DAY)
   })
   const jobs = new Set(wanted.map(key => waiting.get(key)).filter(Boolean))
   if (onPart) { onPart(result()); jobs.forEach(job => job.then(() => onPart(result()))) }
