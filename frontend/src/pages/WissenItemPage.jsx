@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import HubIcon from '../components/HubIcon'
 import Highlight, { words } from '../components/Highlight'
-import { TOPICS, change, forget, library, libraryChanged, photoUrl, pictureKey, pictures, sourceName, titleOf, topicHue } from '../lib/library'
+import { TOPICS, change, forget, library, libraryChanged, photoUrl, pictureKey, pictures, savedOn, sourceName, titleOf, topicHue } from '../lib/library'
 import Insight, { useInsight } from '../components/Insight'
 import { transcriptMessage } from '../lib/transcriptStatus'
 
@@ -90,7 +90,7 @@ export default function WissenItemPage() {
   const description = item.description && item.description.trim() !== item.title?.trim() ? item.description : ''
   const long = transcript.length > 3 && !open
   return <article className="hub-page !max-w-2xl space-y-5">
-    <div className="flex items-center gap-1">{back}<span className="text-sm text-muted">{[source, item.created_at && new Date(item.created_at).toLocaleDateString('de-CH', { day: 'numeric', month: 'long', year: 'numeric' }), !item.mine && `von ${item.owner_name}`].filter(Boolean).join(' · ')}</span></div>
+    <div className="flex items-center gap-1">{back}<span className="text-sm text-muted">{[source, savedOn(item), !item.mine && `von ${item.owner_name}`].filter(Boolean).join(' · ')}</span></div>
 
     {image && (item.url
       ? <a href={item.url} target="_blank" rel="noopener noreferrer" className="block relative rounded-3xl overflow-hidden bg-elevated" aria-label={`Bei ${source} öffnen`}>

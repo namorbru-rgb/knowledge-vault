@@ -1,7 +1,7 @@
 // Saves a link that an iPhone shortcut sends from the share sheet:
 //   GET ?k=<personal key>&u=<shared content, last and as it is>
 // Runs in the Edge runtime and in Node tests; the database client is passed in.
-import { findUrl, isPost, kindOf } from './preview.mjs'
+import { findUrl, isFacebook, isPost, kindOf } from './preview.mjs'
 
 export const KEY = /^merk_[A-Za-z0-9_-]{32,64}$/
 
@@ -55,8 +55,8 @@ export async function capture(service, address) {
 
   const type = kindOf(link)
   const row = { user_id: user, url: link, title: link, created_at: new Date().toISOString() }
-  // The link service would only find X's sign-in page and overwrite author and text with it.
-  const added = await service.from(type === 'video' ? 'kv_videos' : 'kv_links').insert(type === 'video' ? { ...row, transcript_status: 'pending' } : { ...row, status: isPost(link) ? 'done' : 'pending' }).select('id').single()
+  // The link service would only find the sign-in page of X or Facebook and spoil author and text with it.
+  const added = await service.from(type === 'video' ? 'kv_videos' : 'kv_links').insert(type === 'video' ? { ...row, transcript_status: 'pending' } : { ...row, status: isPost(link) || isFacebook(link) ? 'done' : 'pending' }).select('id').single()
   if (added.error) return failed
   return { status: 200, message: `Gemerkt bei ${member.data.display_name}.`, entry: { type, id: added.data.id, url: link } }
 }

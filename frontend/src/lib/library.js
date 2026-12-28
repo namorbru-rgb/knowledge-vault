@@ -29,6 +29,15 @@ export const library = {
 }
 
 const day = iso => (iso ? new Date(iso).toLocaleDateString('de-CH', { day: 'numeric', month: 'long', year: 'numeric' }) : '')
+// Romans übernommenes Linkarchiv: «Quelle · Linkarchiv · K-1234abcd · Archiviert am 09.12.2026».
+const ARCHIVE = /^[^\n]* · Linkarchiv · K-[0-9a-f]{8}\b/
+export const archiveLine = item => (ARCHIVE.test(item.excerpt || '') ? item.excerpt : null)
+/** Wann ein Eintrag gespeichert wurde. Beim Linkarchiv zählt das Datum von damals, nicht der Tag der Übernahme. */
+export function savedOn(item) {
+  const archive = archiveLine(item)
+  if (archive) return archive.match(/\d{2}\.\d{2}\.\d{4}/)?.[0] || 'Datum offen'
+  return item.created_at ? new Date(item.created_at).toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit', year: 'numeric' }) : ''
+}
 export function sourceName(url) {
   try {
     const host = new URL(url).hostname.replace(/^(www|m|vm)\./, '')
@@ -44,7 +53,7 @@ export function titleOf(item) {
 }
 
 // Signierte Bildadressen gelten einen Tag und werden gemerkt, damit der Browser Bilder nicht neu lädt.
-const KEY = 'kv.previewUrls'
+const KEY = 'kv.previewUrls.2' // Neue Nummer: sucht Bilder nochmals, die früher nicht zu finden waren.
 const DAY = 86400
 let known
 function urls() {

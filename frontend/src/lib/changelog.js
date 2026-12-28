@@ -15,6 +15,14 @@ export const changelog = [
   },
   {
     date: '2026-12-28',
+    title: 'Bild, Text und Datum auf jeder Karte',
+    changes: [
+      'Facebook-Beiträge zeigen Bild und Text auch dann, wenn der Link eine Anmeldung verlangt',
+      'Unten links steht, wann etwas gespeichert wurde',
+    ],
+  },
+  {
+    date: '2026-12-28',
     title: 'Teilen einfacher einrichten',
     changes: [
       'Der Kurzbefehl «Merken» entsteht jetzt aus einem Text, den du nur einsetzt',
