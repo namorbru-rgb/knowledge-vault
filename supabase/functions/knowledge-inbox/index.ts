@@ -117,7 +117,13 @@ Deno.serve(async req => {
       const { data: secrets, error } = await service.rpc('fh_push_runtime')
       const given = req.headers.get('x-cron-token')
       if (error || !given || !secrets?.family_hub_cron || await sha256(given) !== await sha256(secrets.family_hub_cron)) return reply({ error: 'Unauthorized' }, 401)
-      if (validIds(input.ids)) return reply({ updated: (await currentPictures(input.ids)).filter(row => row.picture).length })
+      if (validIds(input.ids)) {
+        try { return reply({ results: await process({ p_limit: 8, p_ids: input.ids }) }) }
+        catch (problem) {
+          if ((problem as { code?: string })?.code !== 'PGRST202') throw problem
+          return reply({ updated: (await currentPictures(input.ids)).filter(row => row.picture).length })
+        }
+      }
       const results = await process({ p_limit: 8 })
       return reply({ processed: results.length, updated: results.filter(r => r.status === 'updated').length })
     }
