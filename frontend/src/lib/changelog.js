@@ -5,6 +5,16 @@
 export const changelog = [
   {
     date: '2026-12-28',
+    title: 'Links direkt vom iPhone teilen',
+    changes: [
+      'Unter «Mehr» richtet «Direkt teilen» den Knopf «Merken» im Teilen-Menü ein',
+      'Funktioniert mit Facebook, YouTube, X, Safari und anderen Apps, ohne Kopieren',
+      'Jeder Link landet bei der Person, die ihn teilt',
+      'Beiträge aus X zeigen Autor und Text',
+    ],
+  },
+  {
+    date: '2026-12-28',
     title: 'Dokumente mit Vorschau und mehreren Seiten',
     changes: [
       'Deine Dokumente stehen zuoberst, jedes mit Vorschaubild. Neues erfasst du mit dem Plus',

@@ -100,22 +100,13 @@ test('sharing: family sees shared knowledge, AI only after the separate permissi
     const people = (await as(db, B, 'select kv_mcp_overview() as r'))[0].r.people
     assert.ok(people[0].interests.some(i => i.topic === 'Basteln'))
     await assert.rejects(as(db, null, 'select kv_library()'), /permission denied/)
-    for (const sql of ["select kv_capture('x','note','y')", 'select * from kv_preview_claim()', 'select fh_private.kv_items(array[auth.uid()])'])
+    for (const sql of ['select * from kv_preview_claim()', 'select fh_private.kv_items(array[auth.uid()])'])
       await assert.rejects(as(db, A, sql), /permission denied/)
   } finally { await db.close() }
 })
-test('capture key adds once, previews fill gaps only, chosen topics stay', async () => {
+test('previews fill gaps only, chosen topics stay', async () => {
   const db = await setup()
-  const hash = 'a'.repeat(64)
   try {
-    await as(db, A, 'insert into kv_capture_keys(key_hash,user_id) values($1,$2)', [hash, A])
-    await assert.rejects(as(db, A, 'insert into kv_capture_keys(key_hash,user_id) values($1,$2)', ['b'.repeat(64), B]))
-    await db.exec('reset role; set role service_role')
-    await db.exec('reset role')
-    const add = async (key, url) => (await db.query("select kv_capture($1,'video',$2) as r", [key, url])).rows[0].r
-    assert.equal(await add('c'.repeat(64), 'https://www.facebook.com/share/r/NEU/'), null)
-    assert.equal((await add(hash, 'https://www.facebook.com/share/r/NEU/')).existing, false)
-    assert.equal((await add(hash, 'https://m.facebook.com/share/r/NEU?mibextid=1')).existing, true)
     const claimed = (await db.query('select * from kv_preview_claim(20)')).rows
     assert.ok(claimed.some(r => r.id === V(3)))
     assert.equal((await db.query('select * from kv_preview_claim(20)')).rows.length, 0)
@@ -132,6 +123,7 @@ test('preview reader decodes, cleans and refuses private addresses', async () =>
   const html = `<title>Facebook</title><meta property="og:title" content="8&#xa0;Mio.&#xa0;Aufrufe &#xb7; 60&#xa0;Reaktionen | Der &quot;Geheimtipp&quot; f&#xfc;r Stecklinge | Garten"/><meta content='https://cdn.beispiel.ch/b.jpg?a=1&amp;b=2' property='og:image'>`
   assert.deepEqual(readPreview(html, 'https://beispiel.ch'), { image: 'https://cdn.beispiel.ch/b.jpg?a=1&b=2', title: 'Der "Geheimtipp" für Stecklinge', description: null })
   assert.equal(cleanTitle('Bei Facebook anmelden'), null)
+  assert.equal(cleanTitle('Zum Anzeigen anmelden oder registrieren'), null)
   for (const bad of ['http://127.0.0.1/', 'https://localhost/', 'https://[::1]/', 'https://x.internal/', 'file:///etc/passwd', 'https://a:b@beispiel.ch/', 'https://nixakeaiibzhesdwtelw.supabase.co/', 'https://2130706433/']) assert.equal(publicUrl(bad), null, bad)
   assert.equal(findUrl('Schau mal: https://fb.watch/abc/.'), 'https://fb.watch/abc/')
   assert.equal(kindOf('https://www.facebook.com/share/r/abc/'), 'video')
@@ -153,4 +145,72 @@ test('app and server sort links the same way', async () => {
     'https://youtu.be/abc', 'https://www.youtube.com/@kanal', 'https://www.instagram.com/reel/abc/', 'https://vm.tiktok.com/abc/', 'https://www.srf.ch/news'])
     assert.equal(readInput(`Schau: ${url}`).kind, kindOf(url), url)
   assert.deepEqual(readInput('  Milch kaufen '), { kind: 'note', url: null, words: 'Milch kaufen' })
+})
+
+const { capture, keyHash, readRequest, urlKey } = await import('../supabase/functions/knowledge-inbox/capture.mjs')
+const inbox = 'https://projekt.supabase.co/functions/v1/knowledge-inbox'
+const keyA = `merk_${'a'.repeat(43)}`, keyB = `merk_${'b'.repeat(43)}`
+
+/** The few query steps that capture uses, on plain arrays. */
+function store(tables) {
+  return { from: name => {
+    const filters = []; let added = null
+    const rows = () => (added ? [added] : tables[name].filter(row => filters.every(f => f(row))))
+    const query = {
+      select: () => query, limit: () => query,
+      eq: (column, value) => { filters.push(row => row[column] === value); return query },
+      ilike: (column, pattern) => { const part = pattern.slice(1, -1).replace(/\\(.)/g, '$1').toLowerCase(); filters.push(row => row[column].toLowerCase().includes(part)); return query },
+      insert: row => { added = { id: `${name}-${tables[name].length}`, ...row }; tables[name].push(added); return query },
+      single: async () => ({ data: rows()[0], error: null }), maybeSingle: async () => ({ data: rows()[0] || null, error: null }),
+      then: (done, fail) => Promise.resolve({ data: rows(), error: null }).then(done, fail),
+    }
+    return query
+  } }
+}
+test('sharing from the iPhone: every source lands with the person whose key it is, once', async () => {
+  const tables = { kv_api_keys: [{ key_hash: await keyHash(keyA), user_id: A }, { key_hash: await keyHash(keyB), user_id: B }, { key_hash: await keyHash(`merk_${'c'.repeat(43)}`), user_id: C }],
+    fh_members: [{ user_id: A, display_name: 'Anna' }, { user_id: B, display_name: 'Ben' }], kv_videos: [], kv_links: [] }
+  const share = (key, url) => capture(store(tables), `${inbox}?k=${key}&u=${url}`)
+  for (const url of ['https://www.facebook.com/share/r/AAA/?mibextid=wwXIfr', 'https://www.youtube.com/watch?v=jNQXAC9IVRw&si=abc', 'https://youtube.com/shorts/abcdefghijk?si=1',
+    'https://x.com/someone/status/123?s=46&t=xyz', 'https://www.beispiel.ch/artikel?id=7&seite=2'])
+    assert.equal((await share(keyA, url)).message, 'Gemerkt bei Anna.', url)
+  assert.deepEqual(tables.kv_videos.map(v => [v.user_id, v.transcript_status]), Array(3).fill([A, 'pending']))
+  assert.deepEqual(tables.kv_links.map(l => l.url), ['https://x.com/someone/status/123?s=46&t=xyz', 'https://www.beispiel.ch/artikel?id=7&seite=2'])
+  assert.deepEqual(tables.kv_links.map(l => l.status), ['done', 'pending'])
+  for (const url of ['https://m.facebook.com/share/r/AAA?mibextid=other', 'https://www.youtube.com/watch?v=jNQXAC9IVRw&si=zzz', 'https://x.com/someone/status/123?s=20'])
+    assert.equal((await share(keyA, url)).message, 'Das hast du schon gemerkt.', url)
+  assert.equal((await share(keyA, 'https://www.youtube.com/watch?v=anderesVid0')).status, 200)
+  assert.equal((await share(keyB, 'https://x.com/someone/status/123?s=46')).message, 'Gemerkt bei Ben.')
+  assert.equal(tables.kv_links.at(-1).user_id, B)
+  const before = tables.kv_videos.length + tables.kv_links.length
+  assert.equal((await share(`merk_${'x'.repeat(43)}`, 'https://beispiel.ch/')).status, 401)
+  assert.equal((await share(`merk_${'c'.repeat(43)}`, 'https://beispiel.ch/')).status, 401, 'only members of the family')
+  assert.equal((await share(keyA, '')).status, 400)
+  assert.equal((await share(keyA, 'Nur%20ein%20Seitentitel')).status, 400)
+  assert.equal((await share(keyA, 'http://127.0.0.1/')).status, 400)
+  assert.equal((await capture(store(tables), inbox)).status, 401)
+  assert.equal(tables.kv_videos.length + tables.kv_links.length, before)
+})
+test('shared text is read however the iPhone encodes it', () => {
+  for (const [sent, link] of [
+    ['https%3A%2F%2Fyoutu.be%2Fabc%3Fsi%3D1%26t%3D5', 'https://youtu.be/abc?si=1&t=5'],
+    ['Schau%20mal:%20https://x.com/a/status/1?s=46%0AToll', 'https://x.com/a/status/1?s=46'],
+    ['https://beispiel.ch/suche?u=1&k=2', 'https://beispiel.ch/suche?u=1&k=2'],
+    ['https://beispiel.ch/caf%C3%A9', 'https://beispiel.ch/caf%C3%A9'],
+  ]) assert.deepEqual(readRequest(`${inbox}?k=${keyA}&u=${sent}`), { key: keyA, link })
+})
+test('a post on X gets author and text, and links are compared the same everywhere', async () => {
+  const asked = []
+  const post = await fetchPreview('https://x.com/someone/status/123?s=46', async url => { asked.push(url); return new Response(JSON.stringify({ author_name: 'Jemand', html: '<blockquote><p lang="de">Zopf &amp; Butter<br>Rezept unten <a href="https://t.co/abc">https://t.co/abc</a></p>&mdash; Jemand</blockquote>' })) })
+  assert.deepEqual([post.title, post.description, post.picture], ['Jemand: Zopf & Butter', 'Zopf & Butter\nRezept unten', null])
+  assert.match(asked[0], /^https:\/\/publish\.twitter\.com\/oembed\?.*url=https%3A%2F%2Fx\.com%2Fsomeone%2Fstatus%2F123$/)
+  const app = await import('../frontend/src/lib/urlKey.js')
+  const db = await setup()
+  try {
+    for (const url of ['https://x.com/a/status/1?s=46&t=x', 'https://www.youtube.com/watch?v=abc&si=1&t=30', 'https://m.facebook.com/share/r/BBB?x=1', 'https://www.srf.ch/news/?utm_source=x#a', 'https://x.com/a']) {
+      const inDatabase = (await db.query('select fh_private.kv_url_key($1) as k', [url])).rows[0].k
+      assert.equal(app.urlKey(url), inDatabase, url)
+      assert.equal(urlKey(url), inDatabase, url)
+    }
+  } finally { await db.close() }
 })

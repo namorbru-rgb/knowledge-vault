@@ -106,10 +106,13 @@ needs her chosen address. Children remain profiles under a caregiver, without lo
   the cron job `family-hub-previews` retries missing ones, at most five times each.
 - Before migration `20261227130000` is installed the app falls back by itself
   (`frontend/src/lib/libraryBefore.js`): existing feed, search in the browser, current
-  provider pictures, no topics and no iPhone sharing. It switches over at the next start.
-- iPhone share sheet: a personal key (`merk_…`, stored only as SHA-256 in
-  `kv_capture_keys`) lets a Shortcut add one link or note. It can never read.
-- `kv_capture`, `kv_preview_claim` and `kv_preview_save` are for the service role only.
+  provider pictures and no topics. It switches over at the next start.
+- iPhone share sheet (`/teilen`): iOS offers web apps no share target, so a Shortcut with
+  one action opens `knowledge-inbox?k=<key>&u=<shared link>`. The personal key (`merk_…`)
+  is stored only as SHA-256 of `capture:<key>` in `kv_api_keys`; it adds links for its
+  owner and can never read. It works without the migration. Never pass on a finished
+  Shortcut: it contains the key, and the other person's links would land with its owner.
+- `kv_preview_claim` and `kv_preview_save` are for the service role only.
 
 ## Verträge & Fristen
 
