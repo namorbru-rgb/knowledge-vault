@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import HubIcon from '../components/HubIcon'
 import Highlight from '../components/Highlight'
 import AiPrompt from '../components/AiPrompt'
+import TileMenu, { useLongPress } from '../components/TileMenu'
 import { family } from '../lib/family'
 import { library, accountEpoch, archiveLine, onLibraryChange, onLibraryReturn, pictureKey, pictures, savedOn, sourceName, titleOf, topicHue } from '../lib/library'
 
@@ -26,7 +27,9 @@ async function loadPeople() {
   return people.length > 1 ? people.sort((a, b) => b.mine - a.mine || a.name.localeCompare(b.name)) : []
 }
 
-function Tile({ item, image, query }) {
+/** Kurz tippen öffnet den Link, ohne Link die Ansicht. Lange drücken öffnet das Menü. */
+function Tile({ item, image, query, onMenu }) {
+  const press = useLongPress(() => onMenu(item))
   const [broken, setBroken] = useState(false)
   const date = savedOn(item), archived = archiveLine(item)
   // Das Datum steht unten auf der Karte, im Titel des Linkarchivs braucht es keines.
@@ -34,7 +37,7 @@ function Tile({ item, image, query }) {
   const picture = image && !broken
   const meta = [date, item.type === 'note' ? 'Notiz' : item.type === 'photo' ? 'Foto' : sourceName(item.url), item.owner_name].filter(Boolean).join(' · ')
   const spoken = item.spoken && <p className="tile-spoken">Im Video gesagt: «<Highlight text={item.spoken.text} query={query} />»</p>
-  return <Link className="tile" to={`/wissen/${item.type}/${item.id}${query ? `?q=${encodeURIComponent(query)}` : ''}`}>
+  const inside = <>
     {picture ? <>
       <div className={`tile-picture ${item.type === 'link' ? 'is-wide' : ''}`}>
         <img src={image} alt="" loading="lazy" onError={() => setBroken(true)} />
@@ -47,8 +50,16 @@ function Tile({ item, image, query }) {
       {spoken}
       <span className="tile-meta">{meta}</span>
     </div>}
-  </Link>
+  </>
+  return <div className="tile">
+    {item.url ? <a className="tile-open" href={item.url} target="_blank" rel="noopener noreferrer" draggable={false} {...press}>{inside}</a>
+      : <Link className="tile-open" to={`/wissen/${item.type}/${item.id}${query ? `?q=${encodeURIComponent(query)}` : ''}`} draggable={false} {...press}>{inside}</Link>}
+    <button className="tile-options" aria-label={`Optionen zu ${title}`} onClick={() => onMenu(item)}><HubIcon name="more" /></button>
+  </div>
 }
+
+const HINT = 'wissen.pressHint'
+const seen = () => { try { return !!localStorage.getItem(HINT) } catch { return true } }
 
 export default function WissenPage() {
   const navigate = useNavigate()
@@ -61,6 +72,11 @@ export default function WissenPage() {
   const [result, setResult] = useState(start?.result || empty)
   const [shownQuery, setShownQuery] = useState(start?.query || '')
   const [images, setImages] = useState({})
+  const [menu, setMenu] = useState(null)
+  const [hint, setHint] = useState(() => !seen())
+  const learned = useCallback(() => { try { localStorage.setItem(HINT, '1') } catch {} setHint(false) }, [])
+  const openMenu = useCallback(item => { setMenu(item); learned() }, [learned])
+  const closeMenu = useCallback(() => setMenu(null), [])
   const [loading, setLoading] = useState(!start)
   const [error, setError] = useState('')
   const run = useRef(0), first = useRef(true), more = useRef(null), loadingMore = useRef(false)
@@ -94,6 +110,11 @@ export default function WissenPage() {
       setError('')
     } catch { if (retry) setTimeout(() => { if (ticket === run.current) refresh(false) }, 2000) } // Das Netz ist nach dem Aufwachen oft noch nicht da.
   }, [])
+  // Nur die eine Karte nachführen: die Liste bleibt an ihrem Platz, auch weit unten.
+  const edited = useCallback((item, patch) => {
+    setResult(old => ({ ...old, items: old.items.flatMap(other => other.id !== item.id ? [other] : patch ? [{ ...other, ...patch }] : []) }))
+    refresh()
+  }, [refresh])
 
   useEffect(() => { if (new URLSearchParams(window.location.search).get('open') === 'health') navigate('/health', { replace: true, state: { reminder: true } }) }, [navigate])
   useEffect(() => {
@@ -165,14 +186,16 @@ export default function WissenPage() {
       </div>}
     </div>
     {!searching && !topic && !owner && <AiPrompt />}
+    {hint && result.items.length > 0 && <div className="wissen-hint" role="note"><p>Tippen öffnet den Link. <strong>Lange drücken</strong> zeigt Details und Bearbeiten.</p><button onClick={learned}>Verstanden</button></div>}
     {error && <div role="alert" className="hub-feedback-error mt-3 flex items-center justify-between gap-3"><span>{error}</span><button className="font-semibold min-h-[44px]" onClick={() => fetchList(query, topic, owner)}>Neu laden</button></div>}
     {searching && !loading && result.total > 0 && <p className="text-sm text-muted mt-2" role="status">{result.fuzzy ? `Nichts Genaues zu «${shownQuery}». Das kommt dem am nächsten:` : `${result.total} Treffer zu «${shownQuery}»`}</p>}
     {loading && !result.items.length ? <div className="wall" aria-label="Lädt">{Array.from({ length: columns }, (_, c) => <div key={c}>{[220, 160, 240].map((height, i) => <div key={i} className="skeleton" style={{ height: height + (c % 2) * 30 }} />)}</div>)}</div>
-      : result.items.length ? <div className="wall" style={{ opacity: loading ? .55 : 1 }}>{wall.map((column, c) => <div key={c}>{column.map(item => <Tile key={item.id} item={item} image={images[pictureKey(item)]} query={shownQuery} />)}</div>)}</div>
+      : result.items.length ? <div className="wall" style={{ opacity: loading ? .55 : 1 }}>{wall.map((column, c) => <div key={c}>{column.map(item => <Tile key={item.id} item={item} image={images[pictureKey(item)]} query={shownQuery} onMenu={openMenu} />)}</div>)}</div>
       : !error && !loading && <div className="text-center py-16 px-6 text-muted">
         <p className="text-fg font-semibold text-lg">{searching ? `Nichts zu «${shownQuery}» ${person ? `bei ${person.name} ` : ''}gefunden` : topic ? 'Hier ist noch nichts' : person && !person.mine ? `Von ${person.name} ist hier noch nichts` : 'Noch nichts gemerkt'}</p>
         <p className="mt-2">{searching ? 'Versuch es mit einem anderen oder kürzeren Wort.' : person && !person.mine ? `Sobald ${person.name} etwas merkt und mit dir teilt, erscheint es hier.` : 'Tippe unten auf das Plus und füge einen Link ein.'}</p>
       </div>}
     {result.has_more && <div ref={more} className="py-8 text-center"><button className="hub-secondary-button" onClick={loadMore}>Mehr anzeigen</button></div>}
+    {menu && <TileMenu item={menu} query={shownQuery} onClose={closeMenu} onEdited={edited} />}
   </div>
 }

@@ -193,6 +193,8 @@ export const shareKeys = {
 // Meldet der Bilderwand, dass sich etwas geändert hat.
 const listeners = new Set()
 export const onLibraryChange = fn => { listeners.add(fn); return () => listeners.delete(fn) }
+/** Zwischenspeicher verwerfen, ohne die Liste neu aufzubauen: für Änderungen, die sie selbst nachführt. */
+export const libraryTouched = () => before.reset()
 export const libraryChanged = () => { before.reset(); listeners.forEach(fn => fn()) }
 /** Meldet die Rückkehr zur App: in der Zwischenzeit kann über «Teilen» etwas dazugekommen sein. */
 export function onLibraryReturn(fn) {

@@ -5,6 +5,14 @@
 export const changelog = [
   {
     date: '2026-12-28',
+    title: 'Mit einem Tippen beim Link',
+    changes: [
+      'Kurz auf eine Karte tippen öffnet direkt den Link',
+      'Lange drücken zeigt «Details» und «Bearbeiten»',
+    ],
+  },
+  {
+    date: '2026-12-28',
     title: 'Bild, Text und Datum auf jeder Karte',
     changes: [
       'Facebook-Beiträge zeigen Bild und Text auch dann, wenn der Link eine Anmeldung verlangt',
