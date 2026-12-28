@@ -59,9 +59,9 @@ end $$;
 create or replace function fh_private.kv_url_key(p_url text) returns text
 language sql immutable parallel safe set search_path = '' as $$
   select rtrim(regexp_replace(
-    case when p_url ~* '^https?://([a-z0-9-]+\.)*(facebook\.com/(share|reel)/|instagram\.com/|tiktok\.com/|fb\.watch/)'
+    case when p_url ~* '^https?://([a-z0-9-]+\.)*(facebook\.com/(share|reel)/|instagram\.com/|tiktok\.com/|fb\.watch/|(x|twitter)\.com/[^/?#]+/status/)'
       then split_part(p_url, '?', 1)
-      else regexp_replace(split_part(coalesce(p_url, ''), '#', 1), '[?&](utm_[a-z]+|fbclid|mibextid)=[^&]*', '', 'gi') end,
+      else regexp_replace(split_part(coalesce(p_url, ''), '#', 1), '[?&](utm_[a-z]+|fbclid|mibextid|si)=[^&]*', '', 'gi') end,
     '^https?://(www\.|m\.)?', '', 'i'), '/?&')
 $$;
 
@@ -396,40 +396,6 @@ begin
   return found;
 end $$;
 
--- Schlüssel für «Teilen» auf dem iPhone. Er kann nur neue Einträge in die
--- eigene Sammlung legen und nichts lesen; gespeichert ist nur sein Hash.
-create table if not exists public.kv_capture_keys (
-  key_hash text primary key check (key_hash ~ '^[0-9a-f]{64}$'),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  created_at timestamptz not null default now(),
-  last_used_at timestamptz
-);
-alter table public.kv_capture_keys enable row level security;
-revoke all on public.kv_capture_keys from anon, authenticated;
-grant select, insert, delete on public.kv_capture_keys to authenticated;
-grant all on public.kv_capture_keys to service_role;
-drop policy if exists kv_capture_keys_own on public.kv_capture_keys;
-create policy kv_capture_keys_own on public.kv_capture_keys for all to authenticated
-  using (fh_private.live_session() and user_id = auth.uid()) with check (fh_private.live_session() and user_id = auth.uid());
-
-create or replace function public.kv_capture(p_key_hash text, p_kind text, p_text text) returns jsonb
-language plpgsql security definer set search_path = '' as $$
-declare owner uuid; existing jsonb; new_id uuid;
-begin
-  update public.kv_capture_keys set last_used_at = now() where key_hash = p_key_hash returning user_id into owner;
-  if owner is null then return null; end if;
-  if p_kind in ('video', 'link') then
-    select jsonb_build_object('type', i.type, 'id', i.id, 'existing', true) into existing from fh_private.kv_items(array[owner]) i
-      where i.url is not null and fh_private.kv_url_key(i.url) = fh_private.kv_url_key(p_text) limit 1;
-    if existing is not null then return existing; end if;
-  end if;
-  if p_kind = 'video' then insert into public.kv_videos(user_id, url, title, transcript_status, created_at) values (owner, p_text, p_text, 'pending', now()) returning id into new_id;
-  elsif p_kind = 'link' then insert into public.kv_links(user_id, url, title, created_at) values (owner, p_text, p_text, now()) returning id into new_id;
-  elsif p_kind = 'note' then insert into public.kv_notes(user_id, content, created_at) values (owner, p_text, now()) returning id into new_id;
-  else raise exception 'Invalid kind' using errcode = '22023'; end if;
-  return jsonb_build_object('type', p_kind, 'id', new_id, 'existing', false);
-end $$;
-
 -- KI-Assistenten (knowledge-mcp): gleiche Suche, weiterhin nur eigenes und
 -- ausdrücklich für KI freigegebenes Wissen.
 create or replace function public.kv_mcp_find(p_query text, p_types text[] default null, p_limit integer default 30, p_offset integer default 0)
@@ -480,7 +446,7 @@ do $$ declare f text; begin
     'fh_private.kv_visible_owners()','fh_private.kv_ai_owners()','fh_private.kv_items(uuid[])','fh_private.kv_terms(text)',
     'fh_private.kv_word_hit(text,text,text,text[])','fh_private.kv_match(uuid[],text)','fh_private.kv_spoken_hit(uuid,text)','fh_private.kv_preview_visible(text)',
     'public.kv_library(text,text,uuid,text,integer,integer)','public.kv_library_item(text,uuid)','public.kv_find_url(text)',
-    'public.kv_preview_claim(integer,uuid,uuid[])','public.kv_preview_save(text,uuid,text,text,text)','public.kv_capture(text,text,text)',
+    'public.kv_preview_claim(integer,uuid,uuid[])','public.kv_preview_save(text,uuid,text,text,text)',
     'public.kv_mcp_find(text,text[],integer,integer)','public.kv_mcp_overview()'] loop
     execute 'revoke all on function ' || f || ' from public, anon, authenticated';
   end loop;
@@ -488,8 +454,7 @@ end $$;
 grant execute on function fh_private.kv_preview_visible(text) to authenticated;
 grant execute on function public.kv_library(text,text,uuid,text,integer,integer), public.kv_library_item(text,uuid),
   public.kv_find_url(text), public.kv_mcp_find(text,text[],integer,integer), public.kv_mcp_overview() to authenticated;
-grant execute on function public.kv_preview_claim(integer,uuid,uuid[]), public.kv_preview_save(text,uuid,text,text,text),
-  public.kv_capture(text,text,text) to service_role;
+grant execute on function public.kv_preview_claim(integer,uuid,uuid[]), public.kv_preview_save(text,uuid,text,text,text) to service_role;
 
 -- Videos, die früher unter «Links» gelandet sind, werden sonst nie
 -- transkribiert. Kopie, nichts wird gelöscht; die Bibliothek zeigt sie einmal.

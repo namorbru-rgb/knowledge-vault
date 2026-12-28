@@ -1,9 +1,10 @@
 // Wissen: saves links from the iPhone share sheet and fetches lasting previews.
 //   sweep    cron secret      – next entries without a picture
 //   preview  personal session – the caller's own, just saved entries
-//   capture  capture key      – add one link or note (write-only key)
+//   GET      sharing key      – add one link from the iPhone share sheet (write-only key)
 import { createClient } from 'npm:@supabase/supabase-js@2.117.3'
-import { fetchPreview, findUrl, kindOf } from './preview.mjs'
+import { capture } from './capture.mjs'
+import { fetchPreview } from './preview.mjs'
 
 const base = Deno.env.get('SUPABASE_URL')!
 const service = createClient(base, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } })
@@ -65,6 +66,17 @@ async function currentPictures(user: string, ids: string[]) {
     return { id: row.id, picture, title: found?.title || null }
   }))
 }
+// Title, text and picture for an entry that was just shared.
+async function describe(entry: { type: string; id: string; url: string }) {
+  try { await process({ p_limit: 1, p_ids: [entry.id] }); return }
+  catch (problem) { if ((problem as { code?: string })?.code !== 'PGRST202') throw problem }
+  const found = await fetchPreview(entry.url)
+  const patch: Record<string, string> = {}
+  if (found.title) patch.title = found.title
+  if (found.description) patch.description = found.description
+  if (entry.type === 'video' && found.picture && found.image) patch.thumbnail_url = found.image
+  if (Object.keys(patch).length) await service.from(entry.type === 'video' ? 'kv_videos' : 'kv_links').update(patch).eq('id', entry.id).eq('title', entry.url)
+}
 function runLater(work: Promise<unknown>) {
   const runtime = (globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }).EdgeRuntime
   if (runtime) runtime.waitUntil(work.catch(() => undefined))
@@ -79,6 +91,15 @@ Deno.serve(async req => {
   if (origins.has(origin)) headers['Access-Control-Allow-Origin'] = origin
   const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers })
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers })
+  if (req.method === 'GET') {
+    const say = (message: string, status: number) => new Response(message, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } })
+    if (req.url.length > 8000) return say('Der Link ist zu lang.', 414)
+    try {
+      const { message, status, entry } = await capture(service, req.url)
+      if (entry) runLater(describe(entry))
+      return say(message, status)
+    } catch { return say('Speichern hat nicht geklappt. Bitte nochmals versuchen.', 500) }
+  }
   if (req.method !== 'POST' || (origin && !origins.has(origin))) return reply({ error: 'Forbidden' }, 403)
   try {
     const raw = await req.text()
@@ -91,18 +112,6 @@ Deno.serve(async req => {
       if (error || !given || !secrets?.family_hub_cron || await sha256(given) !== await sha256(secrets.family_hub_cron)) return reply({ error: 'Unauthorized' }, 401)
       const results = await process({ p_limit: 8 })
       return reply({ processed: results.length, updated: results.filter(r => r.status === 'updated').length })
-    }
-
-    if (input.action === 'capture') {
-      if (typeof input.key !== 'string' || !/^merk_[A-Za-z0-9_-]{32,64}$/.test(input.key)) return reply({ message: 'Der Schlüssel fehlt oder stimmt nicht.' }, 401)
-      const text = typeof input.text === 'string' ? input.text.trim().slice(0, 10000) : ''
-      if (!text) return reply({ message: 'Es kam kein Link an.' }, 400)
-      const link = findUrl(text)
-      const { data, error } = await service.rpc('kv_capture', { p_key_hash: await sha256(input.key), p_kind: link ? kindOf(link) : 'note', p_text: link || text })
-      if (error) return reply({ message: 'Speichern hat nicht geklappt. Bitte nochmals versuchen.' }, 500)
-      if (!data) return reply({ message: 'Der Schlüssel fehlt oder stimmt nicht.' }, 401)
-      if (link && !data.existing) runLater(process({ p_limit: 1, p_ids: [data.id] }))
-      return reply({ message: data.existing ? 'Das hast du schon gemerkt.' : 'Gemerkt!' })
     }
 
     if (input.action === 'preview') {

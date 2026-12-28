@@ -7,7 +7,7 @@ const VIDEO = [
   [/(^|\.)instagram\.com$/, /^\/([^/]+\/)?(reel|reels|tv)\//],
   [/(^|\.)tiktok\.com$/, /^\/./],
 ]
-const LOGIN = /^(bei facebook anmelden|log in(to)? facebook|facebook|instagram|anmelden|login.*instagram.*|error|just a moment.*|youtube)$/i
+const LOGIN = /^(bei facebook anmelden|.*anmelden oder registrieren|log in(to)? facebook|facebook|instagram|anmelden|login.*instagram.*|error|just a moment.*|youtube)$/i
 
 export function publicUrl(raw) {
   try {
@@ -27,6 +27,8 @@ export function kindOf(raw) {
   if (!u) return null
   return VIDEO.some(([host, path]) => host.test(u.hostname) && path.test(u.pathname)) ? 'video' : 'link'
 }
+/** A post on X. */
+export const isPost = raw => /^https?:\/\/([a-z0-9-]+\.)*(x|twitter)\.com\/[^/?#]+\/status\/\d+/i.test(raw)
 /** First web address in shared text. The Facebook app often adds words around it. */
 export function findUrl(text) {
   const match = String(text || '').match(/https?:\/\/[^\s<>"']+/i)?.[0]?.replace(/[).,;!?]+$/, '')
@@ -66,6 +68,14 @@ export function readPreview(html, base) {
   const title = cleanTitle(first('og:title', 'twitter:title', 'title'))
   const description = first('og:description', 'twitter:description', 'description')
   return { image, title, description: title || image ? description?.slice(0, 4000) || null : null }
+}
+
+/** Author and text of a post on X from its public embed. */
+export function readPost({ author_name: author, html }) {
+  const body = String(html || '').match(/<p[^>]*>([\s\S]*?)<\/p>/i)?.[1] || ''
+  const text = decode(body.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '')).replace(/\s*(https:\/\/t\.co|pic\.twitter\.com)\/\w+/g, '').trim()
+  const title = [author, text.split('\n')[0]].filter(Boolean).join(': ').slice(0, 200) || null
+  return { image: null, title, description: text.slice(0, 4000) || null }
 }
 
 /** Follows redirects itself so every hop is checked, and stops at `limit` bytes. */
@@ -114,6 +124,10 @@ export async function fetchPreview(raw, fetcher = fetch) {
     found.image = `https://i.ytimg.com/vi/${youtube}/hqdefault.jpg`
     const info = await load(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${youtube}`)}`, 'application/json', 20000, fetcher, false).catch(() => null)
     if (info) try { found.title = String(JSON.parse(new TextDecoder().decode(info.bytes)).title || '').slice(0, 300) || null } catch { /* title is optional */ }
+  } else if (isPost(url.href)) {
+    // X shows its pages only to signed-in people; the public embed holds author and text.
+    const info = await load(`https://publish.twitter.com/oembed?omit_script=1&dnt=1&url=${encodeURIComponent(`https://x.com${url.pathname}`)}`, 'application/json', 50000, fetcher, false).catch(() => null)
+    if (info) try { found = readPost(JSON.parse(new TextDecoder().decode(info.bytes))) } catch { /* the link itself is saved */ }
   } else {
     const page = await load(url.href, 'text/html', 400000, fetcher, true).catch(() => null)
     if (page?.type.includes('html')) found = readPreview(new TextDecoder().decode(page.bytes), page.url)
