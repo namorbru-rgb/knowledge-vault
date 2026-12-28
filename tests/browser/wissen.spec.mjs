@@ -383,7 +383,7 @@ test('every tile has a picture: the real one uncropped, otherwise a cover that f
   const state = world()
   const link = (n, title, url, live) => ({ type: 'link', id: id(n), title, url, live, excerpt: `Quelle · Linkarchiv · K-1234ab${n} · Gesendet am 21.11.2026`, preview_path: null, topics: [], created_at: '2026-12-28T10:00:00Z', mine: true, owner_name: 'Mara' })
   state.items = [
-    link(20, '21.11.2026 · Prompts für das neue Modell', 'https://x.com/beispielkonto/status/2122778563829174468'),
+    link(20, '21.11.2026 · Prompts für das neue Modell', 'https://x.com/beispielkonto/status/2122778563829174468', [1232, 1536]),
     link(21, 'Sprachmodell erklärt', 'https://www.youtube.com/watch?v=abcdefghijk'),
     link(22, 'CVE-2026-0001 · Sicherheitsupdate prüfen', 'https://sicher.example.com/a'),
     link(23, 'Breites Seitenbild', 'https://breit.example.com/a', [1200, 630]),
@@ -416,14 +416,14 @@ test('every tile has a picture: the real one uncropped, otherwise a cover that f
   await expect(motif('Bild kaputt')).toBeVisible()
   await expect(tile('Sprachmodell erklärt').locator('img')).toHaveAttribute('src', 'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg')
   // Pictures keep their own proportions.
-  for (const [text, shape] of [['Breites Seitenbild', 1200 / 630], ['Hohes Seitenbild', .6], ['Sprachmodell', 16 / 9]]) {
+  for (const [text, shape] of [['Breites Seitenbild', 1200 / 630], ['Hohes Seitenbild', .6], ['Prompts für das neue Modell', 1232 / 1536], ['Sprachmodell', 16 / 9]]) {
     const box = await tile(text).locator('.tile-picture').boundingBox()
     expect(Math.abs(box.width / box.height - shape)).toBeLessThan(.03)
   }
   await expect(page.locator('.tile-picture.is-waiting')).toHaveCount(0)
   for (const one of await page.locator('.tile-picture').all()) expect(await one.locator('img, .cover').count()).toBe(1)
-  // Posts on X and YouTube videos need no request of ours.
-  expect(asked).not.toContain(id(20)); expect(asked).not.toContain(id(21))
+  // Posts on X get the drawn picture from our store; YouTube videos need no request of ours.
+  expect(asked).toContain(id(20)); expect(asked).not.toContain(id(21))
   await page.setViewportSize({ width: 390, height: 1900 })
   await shot(page, 'wissen-bilder')
 })

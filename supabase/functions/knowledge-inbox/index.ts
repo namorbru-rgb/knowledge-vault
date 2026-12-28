@@ -1,14 +1,17 @@
 // Wissen: saves links from the iPhone share sheet and fetches lasting previews.
 //   sweep    cron secret      – next entries without a picture, or the given ids
+//   illustrate cron secret   – draw a picture for the given entries that have none of their own
 //   preview  personal session – the caller's own, just saved entries
 //   GET      sharing key      – add one link from the iPhone share sheet (write-only key)
 import { createClient } from 'npm:@supabase/supabase-js@2.117.3'
 import { capture } from './capture.mjs'
-import { fetchPreview } from './preview.mjs'
+import { density, drawPicture, isPlain, pictureTitle } from './illustrate.mjs'
+import { fetchPreview, isFacebook, isPost } from './preview.mjs'
 
 const base = Deno.env.get('SUPABASE_URL')!
 const service = createClient(base, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } })
 const origins = new Set(['https://namorbru-rgb.github.io', 'http://localhost:5173', 'http://127.0.0.1:5173'])
+const aiKey = (Deno.env.get('ORCHESTER_OPENROUTER_KEY') || Deno.env.get('OPENROUTER_API_KEY') || '').trim()
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const validIds = (ids: unknown): ids is string[] => Array.isArray(ids) && ids.length > 0 && ids.length <= 8 && ids.every(id => typeof id === 'string' && uuid.test(id))
 type Entry = { type: string; id: string; user_id: string; url: string }
@@ -51,16 +54,55 @@ async function visibleOwners(user: string) {
   if (error) throw error
   return [user, ...(shares || []).map(s => s.owner_id)]
 }
+type Row = { id: string; user_id: string; url: string; title: string | null; description: string | null; summary?: string | null; created_at: string | null; thumbnail_url: string | null; video: boolean }
 /** `owners` limits whose entries are read; only the server's own job leaves it out. */
-async function currentPictures(ids: string[], owners?: string[]) {
-  const found = { videos: service.from('kv_videos').select('id,url,title,description,thumbnail_url').in('id', ids), links: service.from('kv_links').select('id,url,title,description').in('id', ids) }
+async function readRows(ids: string[], owners?: string[]): Promise<Row[]> {
+  const found = { videos: service.from('kv_videos').select('id,user_id,url,title,description,created_at,thumbnail_url').in('id', ids), links: service.from('kv_links').select('id,user_id,url,title,description,summary,created_at').in('id', ids) }
   const [videos, links] = await Promise.all(owners ? [found.videos.in('user_id', owners), found.links.in('user_id', owners)] : [found.videos, found.links])
   if (videos.error || links.error) throw videos.error || links.error
-  const rows = [...videos.data.map(row => ({ ...row, video: true })), ...links.data.map(row => ({ ...row, video: false, thumbnail_url: null }))]
+  return [...videos.data.map(row => ({ ...row, video: true })), ...links.data.map(row => ({ ...row, video: false, thumbnail_url: null }))]
+}
+// Drawn pictures lie beside the owner's photos and are only reachable through short-lived signed addresses.
+const drawnPath = (row: Row) => `${row.user_id}/previews/${row.id}`
+async function drawnPictures(rows: Row[], seconds: number) {
+  if (!rows.length) return new Map<string, string>()
+  const { data } = await service.storage.from('kv-media').createSignedUrls(rows.map(drawnPath), seconds)
+  return new Map((data || []).flatMap((entry, i) => (entry.signedUrl && !entry.error ? [[rows[i].id, entry.signedUrl] as [string, string]] : [])))
+}
+const needsNoLookup = (row: Row) => isPost(row.url) && !!row.title && row.title !== row.url && !PLACEHOLDER.test(row.title)
+/** Only a logo or a line of text on an empty background. A picture from a Facebook post is always content. */
+const looksEmpty = (row: Row, bytes: Uint8Array) => !isFacebook(row.url) && isPlain(bytes)
+/** Draws what has no picture of its own, or only a logo on an empty background. `dry` only tells. */
+async function illustrate(rows: Row[], how: { dry?: boolean; force?: boolean; model?: string; options?: Record<string, unknown> } = {}) {
+  const drawn = how.force ? new Map() : await drawnPictures(rows, 600)
   return await Promise.all(rows.map(async row => {
+    if (drawn.has(row.id)) return { id: row.id, status: 'exists', look: drawn.get(row.id) }
+    const own = needsNoLookup(row) ? null : (await fetchPreview(row.url).catch(() => null))?.picture
+    if (own && !looksEmpty(row, own.bytes) && !how.force) return { id: row.id, status: 'own', density: density(own.bytes) }
+    if (!pictureTitle(row.title)) return { id: row.id, status: 'untitled' }
+    if (how.dry) return { id: row.id, status: own ? 'plain' : 'missing', density: own && density(own.bytes) }
+    const made = await drawPicture({ title: row.title, id: row.id, key: aiKey, model: how.model, options: how.options }).catch(problem => ({ failed: 0, reason: String(problem) }))
+    if (!('bytes' in made)) return { id: row.id, status: 'failed', ...made }
+    const { error } = await service.storage.from('kv-media').upload(drawnPath(row), made.bytes, { contentType: made.type, upsert: true, cacheControl: '31536000' })
+    return { id: row.id, status: error ? 'failed' : 'drawn', cost: made.cost, size: made.bytes.length }
+  }))
+}
+/** New entries without a picture get one by themselves, once the owner's older ones were drawn, at most 60 a day. */
+async function drawNew(row: Row) {
+  if (/ · Linkarchiv · /.test(row.summary || '') || !row.created_at || Date.now() - Date.parse(row.created_at) > 3 * 86400_000) return
+  const { data } = await service.storage.from('kv-media').list(`${row.user_id}/previews`, { limit: 61, sortBy: { column: 'created_at', order: 'desc' } })
+  const today = (data || []).filter(file => Date.now() - Date.parse(file.created_at || '') < 86400_000).length
+  if ((data || []).length >= 20 && today < 60) await illustrate([row])
+}
+async function currentPictures(ids: string[], owners?: string[]) {
+  const rows = await readRows(ids, owners), drawn = await drawnPictures(rows, 7 * 86400)
+  return await Promise.all(rows.map(async row => {
+    if (drawn.has(row.id)) return { id: row.id, picture: drawn.get(row.id)! }
     if (pictureLasts(row.thumbnail_url) > 3600) return { id: row.id, picture: row.thumbnail_url }
+    if (needsNoLookup(row)) { runLater(drawNew(row)); return { id: row.id, picture: null } }
     const found = await fetchPreview(row.url).catch(() => null)
     const picture = found?.picture ? found.image : null
+    if (found && (!found.picture || looksEmpty(row, found.picture.bytes))) runLater(drawNew({ ...row, title: row.title && row.title !== row.url ? row.title : found.title }))
     if (found) {
       const patch: Record<string, string> = {}
       if (row.video && picture) patch.thumbnail_url = picture
@@ -113,10 +155,16 @@ Deno.serve(async req => {
     if (raw.length > 20000) return reply({ error: 'Too large' }, 413)
     const input = JSON.parse(raw)
 
-    if (input.action === 'sweep') {
+    if (input.action === 'sweep' || input.action === 'illustrate') {
       const { data: secrets, error } = await service.rpc('fh_push_runtime')
       const given = req.headers.get('x-cron-token')
       if (error || !given || !secrets?.family_hub_cron || await sha256(given) !== await sha256(secrets.family_hub_cron)) return reply({ error: 'Unauthorized' }, 401)
+      if (input.action === 'illustrate') {
+        if (!validIds(input.ids)) return reply({ error: 'Invalid selection' }, 400)
+        const results = await illustrate(await readRows(input.ids), input)
+        const budget = await fetch('https://openrouter.ai/api/v1/key', { headers: { Authorization: `Bearer ${aiKey}` }, signal: AbortSignal.timeout(8000) }).then(r => r.json()).catch(() => null)
+        return reply({ results, left: budget?.data?.limit_remaining ?? null, resets: budget?.data?.limit_reset ?? null })
+      }
       if (validIds(input.ids)) {
         try { return reply({ results: await process({ p_limit: 8, p_ids: input.ids }) }) }
         catch (problem) {

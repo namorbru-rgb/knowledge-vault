@@ -51,13 +51,11 @@ async function loadPeople() {
   return people.length > 1 ? people.sort((a, b) => b.mine - a.mine || a.name.localeCompare(b.name)) : []
 }
 
-/** Beiträge auf X geben kein Bild heraus; mit Titel braucht es dafür keine Abfrage. */
-const withoutPicture = item => item.title && /^https?:\/\/([a-z]+\.)?(x|twitter)\.com\/[^/]+\/status\//.test(item.url || '')
 /** Schlüssel des Bildes einer Karte; null, wenn es sicher keines gibt. */
 function pictureOf(item) {
   if (item.preview_path) return item.preview_path
   if (youtubeStill(item.url)) return `still:${item.id}`
-  return withoutPicture(item) ? null : pictureKey(item)
+  return pictureKey(item)
 }
 
 const shapeFor = (item, image) => (image ? image.shape : image === null ? coverOf(item).ratio : item.type === 'link' ? 1.9 : .8)
