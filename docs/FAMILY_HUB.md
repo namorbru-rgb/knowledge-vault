@@ -111,7 +111,9 @@ needs her chosen address. Children remain profiles under a caregiver, without lo
   one action opens `knowledge-inbox?k=<key>&u=<shared link>`. The personal key (`merk_…`)
   is stored only as `capture:<SHA-256>` in `kv_api_keys`, which the older backend can never
   match as one of its reading keys; it adds links for its
-  owner and can never read. It works without the migration. Never pass on a finished
+  owner and can never read. It works without the migration. The guide
+  gives the Shortcuts app a description to build it from (iOS 27), manual steps as fallback;
+  a ready-made file would need signing on a Mac. Never pass on a finished
   Shortcut: it contains the key, and the other person's links would land with its owner.
 - `kv_preview_claim` and `kv_preview_save` are for the service role only.
 

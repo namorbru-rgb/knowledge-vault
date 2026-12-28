@@ -5,6 +5,14 @@
 export const changelog = [
   {
     date: '2026-12-28',
+    title: 'Teilen einfacher einrichten',
+    changes: [
+      'Der Kurzbefehl «Merken» entsteht jetzt aus einem Text, den du nur einsetzt',
+      'Ein Bild zeigt, wie der fertige Kurzbefehl aussehen muss',
+    ],
+  },
+  {
+    date: '2026-12-28',
     title: 'Links direkt vom iPhone teilen',
     changes: [
       'Unter «Mehr» richtet «Direkt teilen» den Knopf «Merken» im Teilen-Menü ein',
