@@ -12,8 +12,8 @@ const store = service.storage.from('kv-media')
 const key = (Deno.env.get('ORCHESTER_OPENROUTER_KEY') || Deno.env.get('OPENROUTER_API_KEY') || '').trim()
 const origins = new Set(['https://namorbru-rgb.github.io', 'http://localhost:5173', 'http://127.0.0.1:5173'])
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-/** Checks a day that people and new entries may start together. */
-const DAILY = 60
+/** Checks a day that people and new entries may start together; `bulk` does not count. */
+const DAILY = 60, STARTS = 'fact-check-starts'
 type Row = { id: string; user_id: string; url: string; title: string | null; description: string | null; summary?: string | null; main_text?: string | null; created_at: string; transcript_status?: string; video: boolean }
 type State = { state: string; at: number }
 
@@ -73,7 +73,8 @@ async function contentOf(row: Row) {
   } else if (xPostId(row.url)) {
     post = await fetch(`https://api.fxtwitter.com/status/${xPostId(row.url)}`, { signal: AbortSignal.timeout(10_000) }).then(r => (r.ok ? r.json() : null)).then(readPost).catch(() => '')
   }
-  return { content: material(row, { spoken, post }), heard: !row.video || !!spoken }
+  const titleOnly = !spoken && !post && !row.description && !row.main_text
+  return { content: material(row, { spoken, post }), heard: !row.video || !!spoken, titleOnly }
 }
 const file = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
 const how = (upsert: boolean) => ({ contentType: 'application/json', upsert })
@@ -83,31 +84,35 @@ async function run(row: Row, before?: State) {
   if (before?.state === 'run') await store.remove([path('run')])
   if ((await store.upload(path('run'), file({}), how(false))).error) return { id: row.id, status: 'busy' }
   try {
-    const { content, heard } = await contentOf(row)
+    const { content, heard, titleOnly } = await contentOf(row)
     const result = await check(content, { key })
-    const { error } = await store.upload(path(result.level), file({ ...result, heard, checked_at: new Date().toISOString() }), how(true))
+    const { error } = await store.upload(path(result.level), file({ ...result, heard, titleOnly, checked_at: new Date().toISOString() }), how(true))
     if (error) throw error
     await store.remove(['run', 'failed', ...LEVELS].filter(state => state !== result.level).map(path))
-    return { id: row.id, status: 'checked', title: row.title, ...result, heard }
+    return { id: row.id, status: 'checked', title: row.title, ...result, heard, titleOnly }
   } catch (problem) {
     await store.upload(path('failed'), file({}), how(true))
     await store.remove([path('run')])
     return { id: row.id, status: 'failed', code: (problem as { status?: number }).status ?? 0, reason: (problem as { reason?: string }).reason }
   }
 }
-const today = (all: Map<string, State>) => [...all.values()].filter(({ at }) => Date.now() - at < 86400_000).length
+/** Writes the start down first and counts afterwards, so requests side by side stay within the limit. */
+async function allowed(id: string) {
+  await store.upload(`${STARTS}/${id}`, file({}), how(false))
+  const { data, error } = await store.list(STARTS, { limit: DAILY + 1, sortBy: { column: 'created_at', order: 'desc' } })
+  return !error && data.filter(entry => Date.now() - Date.parse(entry.created_at || '') < 86400_000).length <= DAILY
+}
 /** New entries, once their title and transcript had time to arrive. */
 async function checkNew(owners: string[], all: Map<string, State>) {
-  if (today(all) >= DAILY) return
   const since = new Date(Date.now() - 3 * 86400_000).toISOString()
   const found = await Promise.all(['kv_videos', 'kv_links'].map(table => service.from(table).select('id').in('user_id', owners).gte('created_at', since).order('created_at', { ascending: false }).limit(500)))
   const open = found.flatMap(result => (result.data || []).map(row => row.id)).filter(id => due(all.get(id))).slice(0, 200)
   if (!open.length) return
   const ready = (await read(open, owners)).filter(row => {
     const age = Date.now() - Date.parse(row.created_at)
-    return !/ · Linkarchiv · /.test(row.summary || '') && age > 300_000 && (!row.video || ['done', 'error'].includes(row.transcript_status || '') || age > 6 * 3600_000)
+    return age > 300_000 && (!row.video || ['done', 'error'].includes(row.transcript_status || '') || age > 6 * 3600_000)
   })
-  await Promise.all(ready.slice(0, 4).map(row => run(row, all.get(row.id))))
+  await Promise.all(ready.slice(0, 4).map(async row => { if (await allowed(row.id)) await run(row, all.get(row.id)) }))
 }
 
 Deno.serve(async req => {
@@ -154,7 +159,7 @@ Deno.serve(async req => {
     if (!row) return reply({ error: 'Not found' }, 404)
     const all = await known(), before = all.get(row.id)
     if (input.action === 'check' && due(before, { asked: true })) {
-      if (today(all) >= DAILY) return reply({ error: 'Enough for today' }, 429)
+      if (!await allowed(row.id)) return reply({ error: 'Enough for today' }, 429)
       // Goes on when the app is closed meanwhile.
       const work = run(row, before)
       runLater(work)

@@ -9,7 +9,7 @@ export const changelog = [
     changes: [
       'Vier Balken auf der Karte zeigen, wie viel an einem Beitrag stimmt: vier heisst «stimmt», einer «falsch», graue Balken «nicht überprüfbar»',
       'In den Details stehen die geprüften Aussagen mit kurzer Begründung und Quellen',
-      'Neue Links und Videos werden von selbst geprüft, ältere mit «Jetzt prüfen»; Rezepte und Bastelideen ohne Behauptung bleiben ohne Balken',
+      'Geprüft wird alles von selbst, auch Tipps, Rezepte, Anleitungen und Technik; ohne Balken bleibt nur, was keine Information enthält',
     ],
   },
   {
