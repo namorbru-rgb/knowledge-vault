@@ -5,6 +5,14 @@
 export const changelog = [
   {
     date: '2026-12-29',
+    title: 'Mehr vom Titel',
+    changes: [
+      'Die Titel auf den Karten haben vier Zeilen und eine etwas kleinere Schrift',
+      'Bei eben geteilten Links erscheint das gezeichnete Bild von selbst',
+    ],
+  },
+  {
+    date: '2026-12-29',
     title: 'Wissen auf Deutsch',
     changes: [
       'Fremdsprachige Titel und Texte erscheinen auf Deutsch, auch bei neu geteilten Links',

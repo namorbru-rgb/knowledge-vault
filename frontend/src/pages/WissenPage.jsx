@@ -7,7 +7,7 @@ import AiPrompt from '../components/AiPrompt'
 import Cover from '../components/Cover'
 import TileMenu, { useLongPress } from '../components/TileMenu'
 import { family } from '../lib/family'
-import { library, accountEpoch, archiveLine, onLibraryChange, onLibraryReturn, pictureKey, pictures, savedOn, sourceName, titleOf, forgetPicture } from '../lib/library'
+import { library, accountEpoch, archiveLine, onLibraryChange, onLibraryReturn, pictureKey, pictures, savedOn, sourceName, titleOf, forgetPicture, stillDrawing } from '../lib/library'
 import { coverOf } from '../lib/cover'
 import { WIDE, shapeOf, youtubeStill } from '../lib/pictureShape'
 
@@ -33,7 +33,7 @@ function useWall(items, columns, shapeFor) {
   const now = same ? last : { ids: [], places: [], columns }
   if (now.ids.length < items.length) {
     // Bild, Datum und Titelzeilen; Einheit ist die Spaltenbreite. Gerechnet wird mit den Bildern, wie sie inzwischen aussehen.
-    const height = item => 1 / shapeFor(item) + .24 + .11 * Math.min(3, Math.ceil(titleOf(item).length / 21))
+    const height = item => 1 / shapeFor(item) + .24 + .105 * Math.min(4, Math.ceil(titleOf(item).length / 23))
     const heights = Array(columns).fill(0)
     items.forEach((item, i) => {
       const place = now.places[i] ?? heights.indexOf(Math.min(...heights))
@@ -197,8 +197,15 @@ export default function WissenPage() {
     }
     const started = new Set()
     const part = found => Object.entries(found).forEach(([key, url]) => { if (!started.has(key)) { started.add(key); show(key, url) } })
-    if (keys.length) pictures(keys, part).catch(() => ({})).then(found => { part(found); keys.forEach(key => { if (!found[key]) put(key, null) }) })
-    return () => { alive = false }
+    let again
+    const fetchPictures = (wanted, tries) => pictures(wanted, part).catch(() => ({})).then(found => {
+      part(found); wanted.forEach(key => { if (!found[key]) put(key, null) })
+      // Eben Geteiltes bekommt sein gezeichnetes Bild, ohne dass jemand die Seite neu öffnen muss.
+      const open = wanted.filter(stillDrawing)
+      if (alive && open.length && tries) again = setTimeout(() => fetchPictures(open, tries - 1), 21_000)
+    })
+    if (keys.length) fetchPictures(keys, 5)
+    return () => { alive = false; clearTimeout(again) }
   }, [result.items]) // eslint-disable-line react-hooks/exhaustive-deps
   const broken = useCallback(item => { const key = pictureOf(item); forgetPicture(key); setImages(old => ({ ...old, [key]: null })) }, [])
 
