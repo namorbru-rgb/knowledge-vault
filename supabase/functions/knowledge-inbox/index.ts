@@ -2,12 +2,15 @@
 //   sweep    cron secret      – next entries without a picture, or the given ids
 //   illustrate cron secret   – draw a picture for the given entries that have none of their own
 //   translate cron secret    – put the given foreign-language entries into German
+//   speech   cron secret      – put the transcripts of the given videos into German
+//   heard, transcript  personal session – search and read what is said in the visible videos
 //   preview  personal session – the caller's own, just saved entries
 //   GET      sharing key      – add one link from the iPhone share sheet (write-only key)
 import { createClient } from 'npm:@supabase/supabase-js@2.117.3'
 import { capture } from './capture.mjs'
 import { claimed, density, drawPicture, isPlain, pictureTitle } from './illustrate.mjs'
 import { fetchPreview, isFacebook, isPost } from './preview.mjs'
+import { heardIn, ownersFor, searchWords, speechMayBeForeign, translateSpeech, withOriginal, wordPattern } from './speech.mjs'
 import { mayBeForeign, translate, translateOnce } from './translate.mjs'
 
 const base = Deno.env.get('SUPABASE_URL')!
@@ -61,10 +64,15 @@ function pictureLasts(address: string | null) {
 }
 // Until the library migration is installed there is no lasting picture store.
 // Then the app gets the provider's current address for entries this person may see.
+/** The person and whoever shares their Wissen with them, as long as both belong to the same family. */
 async function visibleOwners(user: string) {
   const { data: shares, error } = await service.from('fh_knowledge_shares').select('owner_id').eq('recipient_id', user)
   if (error) throw error
-  return [user, ...(shares || []).map(s => s.owner_id)]
+  const others = (shares || []).map(share => share.owner_id)
+  if (!others.length) return [user]
+  const { data: members, error: unknown } = await service.from('fh_members').select('user_id,family_id').in('user_id', [user, ...others])
+  if (unknown) throw unknown
+  return ownersFor(user, others, members || [])
 }
 type Row = { id: string; user_id: string; url: string; title: string | null; description: string | null; summary?: string | null; created_at: string | null; thumbnail_url: string | null; video: boolean }
 /** `owners` limits whose entries are read; only the server's own job leaves it out. */
@@ -131,6 +139,43 @@ async function translateNew(owners: string[]) {
   const ids = found.flatMap(result => (result.data || []).map(row => row.id))
   if (ids.length) for (const row of await readRows(ids)) if (!/ · Linkarchiv · /.test(row.summary || '')) await toGerman(row).catch(() => undefined)
 }
+type Line = { id: string; video_id: string; user_id: string; start_time: number; text: string }
+const TRANSLATED = '%— Original (%'
+/** Translates what is said in one video. `dry` only shows it. */
+async function speechToGerman(video: string, how: { dry?: boolean } = {}) {
+  const [{ data: about }, { data, error }] = await Promise.all([service.from('kv_videos').select('title').eq('id', video).single(),
+    service.from('kv_video_segments').select('id,video_id,user_id,start_time,text').eq('video_id', video).not('text', 'like', TRANSLATED).order('start_time').order('id').limit(1000)])
+  const lines = (data || []) as Line[], texts = lines.map(line => line.text)
+  if (error || !about) return { id: video, status: 'failed' }
+  if (!speechMayBeForeign(texts)) return { id: video, status: 'skipped' }
+  let cost = 0
+  const work = async () => { const made = await translateSpeech(about.title || '', texts, { key: aiKey }); if ('cost' in made) cost = made.cost as number; return made }
+  const patch = how.dry ? ((await work()) as { patch?: unknown }).patch : await translateOnce(service.storage.from('kv-media'), { id: video, user_id: lines[0].user_id, title: 'speech', description: texts.join('\n') }, work)
+  const made = patch as { language?: string; lines?: string[] } | null
+  if (!made) return { id: video, status: 'failed' }
+  if (!made.language) return { id: video, status: 'german', cost }
+  if (how.dry) return { id: video, status: 'foreign', cost, ...made }
+  let saved = 0
+  for (let at = 0; at < lines.length; at += 20) saved += (await Promise.all(lines.slice(at, at + 20).map(async (line, i) => {
+    const text = withOriginal(made.lines![at + i], made.language!, line.text)
+    return !text || !(await service.from('kv_video_segments').update({ text }).eq('id', line.id).eq('text', line.text)).error
+  }))).filter(Boolean).length
+  return { id: video, status: saved === lines.length ? 'translated' : 'failed', cost, language: made.language }
+}
+/** Transcripts arrive minutes or hours after sharing; this looks for recent ones. */
+async function speechNew(owners: string[]) {
+  const since = new Date(Date.now() - 3 * 86400_000).toISOString()
+  const { data } = await service.from('kv_video_segments').select('video_id').in('user_id', owners).gte('created_at', since).not('text', 'like', TRANSLATED).order('created_at', { ascending: false }).limit(1000)
+  for (const video of [...new Set((data || []).map(row => row.video_id))].slice(0, 20)) await speechToGerman(video).catch(() => undefined)
+}
+/** What is said in the videos this person may see. */
+async function heard(query: string, owners: string[]) {
+  const words = searchWords(query)
+  const found = await Promise.all(words.map(word => service.from('kv_video_segments').select('id,video_id,start_time,text').in('user_id', owners).filter('text', 'imatch', wordPattern(word)).order('start_time').limit(1000)))
+  const failed = found.find(result => result.error)
+  if (failed) throw failed.error
+  return heardIn([...new Map(found.flatMap(result => result.data || []).map(row => [row.id, row])).values()], words)
+}
 async function currentPictures(ids: string[], owners?: string[]) {
   const rows = await readRows(ids, owners), drawn = await drawnPictures(rows, 7 * 86400)
   return await Promise.all(rows.map(async row => {
@@ -194,7 +239,7 @@ Deno.serve(async req => {
     if (raw.length > 20000) return reply({ error: 'Too large' }, 413)
     const input = JSON.parse(raw)
 
-    if (['sweep', 'illustrate', 'translate'].includes(input.action)) {
+    if (['sweep', 'illustrate', 'translate', 'speech'].includes(input.action)) {
       const { data: secrets, error } = await service.rpc('fh_push_runtime')
       const given = req.headers.get('x-cron-token')
       if (error || !given || !secrets?.family_hub_cron || await sha256(given) !== await sha256(secrets.family_hub_cron)) return reply({ error: 'Unauthorized' }, 401)
@@ -203,6 +248,10 @@ Deno.serve(async req => {
         const results = await illustrate(await readRows(input.ids), input)
         const budget = await fetch('https://openrouter.ai/api/v1/key', { headers: { Authorization: `Bearer ${aiKey}` }, signal: AbortSignal.timeout(8000) }).then(r => r.json()).catch(() => null)
         return reply({ results, left: budget?.data?.limit_remaining ?? null, resets: budget?.data?.limit_reset ?? null })
+      }
+      if (input.action === 'speech') {
+        if (!validIds(input.ids)) return reply({ error: 'Invalid selection' }, 400)
+        return reply({ results: await Promise.all(input.ids.map((id: string) => speechToGerman(id, input).catch(() => ({ id, status: 'failed' })))) })
       }
       if (input.action === 'translate') {
         if (!validIds(input.ids)) return reply({ error: 'Invalid selection' }, 400)
@@ -225,7 +274,7 @@ Deno.serve(async req => {
       return reply({ processed: results.length, updated: results.filter(r => r.status === 'updated').length })
     }
 
-    if (input.action === 'preview') {
+    if (['preview', 'heard', 'transcript'].includes(input.action)) {
       const auth = req.headers.get('authorization') || ''
       if (!auth.startsWith('Bearer ')) return reply({ error: 'Unauthorized' }, 401)
       const { data: verified, error } = await service.auth.getUser(auth.slice(7))
@@ -233,8 +282,20 @@ Deno.serve(async req => {
       const personal = createClient(base, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: auth } }, auth: { persistSession: false, autoRefreshToken: false } })
       const { data: active, error: sessionError } = await personal.rpc('fh_session_active')
       if (sessionError || !active) return reply({ error: 'Session expired' }, 401)
-      if (!validIds(input.ids)) return reply({ error: 'Invalid selection' }, 400)
+      if (input.action !== 'heard' && !validIds(input.ids)) return reply({ error: 'Invalid selection' }, 400)
       const owners = await visibleOwners(verified.user.id)
+      if (input.action === 'heard') {
+        // The app asks without words when it starts; then only new entries are translated.
+        if (!input.query) { runLater(translateNew(owners).then(() => speechNew(owners))); return reply({ videos: {} }) }
+        return reply({ videos: await heard(String(input.query), owners) })
+      }
+      if (input.action === 'transcript') {
+        const { data: video, error: hidden } = await service.from('kv_videos').select('id,transcript_status,transcript_error').eq('id', input.ids[0]).in('user_id', owners).maybeSingle()
+        if (hidden || !video) return reply({ error: 'Not found' }, 404)
+        const { data: segments, error: unread } = await service.from('kv_video_segments').select('start_time,text').eq('video_id', video.id).order('start_time').order('id').limit(1000)
+        if (unread) throw unread
+        return reply({ transcript_status: video.transcript_status, transcript_error: video.transcript_error, segments })
+      }
       runLater(translateNew(owners))
       try { return reply({ results: await process({ p_limit: 8, p_user: verified.user.id, p_ids: input.ids }) }) }
       catch (problem) {

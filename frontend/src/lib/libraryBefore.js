@@ -4,6 +4,7 @@ import { supabase as sb } from './supabase'
 import { family } from './family'
 import { savedAt } from './savedDate'
 import { urlKey } from './urlKey'
+import { heardLine } from './original'
 
 const PAGE = 100
 export const fold = text => (text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss')
@@ -38,12 +39,16 @@ async function load() {
     .sort((a, b) => savedAt(b) - savedAt(a) || (b.created_at || '').localeCompare(a.created_at || ''))
     .map(item => ({ ...item, haystack: fold(`${item.title || ''} ${item.excerpt || ''}`), heading: fold(item.title) }))
 }
+const inbox = async body => (await sb.functions.invoke('knowledge-inbox', { body }).catch(() => ({}))).data || {}
 const all = () => (entries ||= load().catch(error => { entries = null; throw error }))
 
-/** Was im eigenen Video gesagt wird, findet die bisherige Volltextsuche (nur ganze Wörter). */
-async function spoken(query) {
-  const { data } = await sb.rpc('kv_full_text_search', { p_query: query, p_types: null, p_offset: 0 })
-  return new Map((data?.results || []).map(hit => [hit.video_id || hit.id, hit.type === 'video_segment' ? { start: hit.start_time, text: hit.content } : null]))
+/** Gesprochenes aller sichtbaren Videos, dazu die bisherige Volltextsuche (eigener Seitentext von Links, nur ganze Wörter). */
+async function spoken(query, words) {
+  const [{ videos = {} }, { data }] = await Promise.all([inbox({ action: 'heard', query }), sb.rpc('kv_full_text_search', { p_query: query, p_types: null, p_offset: 0 }).then(r => r, () => ({}))])
+  const has = text => words.some(word => fold(text).includes(word))
+  const found = new Map((data?.results || []).map(hit => [hit.video_id || hit.id, { words, line: hit.type === 'video_segment' ? { start: hit.start_time, text: heardLine(hit.content, has) } : null }]))
+  for (const [id, hit] of Object.entries(videos)) found.set(id, { words: found.has(id) ? words : hit.words, line: { start: hit.start, text: heardLine(hit.text, has) } })
+  return found
 }
 export const before = {
   reset: () => { entries = null },
@@ -51,10 +56,11 @@ export const before = {
     let items = (await all()).filter(item => !owner || item.owner === owner)
     const words = fold(query).split(/[^\p{L}\p{N}]+/u).filter(word => word.length > 1)
     if (words.length) {
-      const heard = await spoken(query).catch(() => new Map())
+      const heard = await spoken(query, words)
       const score = item => words.filter(word => item.heading.includes(word)).length
-      items = items.filter(item => words.every(word => item.haystack.includes(word)) || heard.has(item.id))
-        .map(item => (words.every(word => item.haystack.includes(word)) ? item : { ...item, spoken: heard.get(item.id) || null }))
+      // Ein Wort darf im Titel stehen und das andere im Video gesagt werden.
+      items = items.filter(item => words.every(word => item.haystack.includes(word) || heard.get(item.id)?.words.includes(word)))
+        .map(item => (words.every(word => item.haystack.includes(word)) ? item : { ...item, spoken: heard.get(item.id).line }))
         .sort((a, b) => score(b) - score(a))
     }
     return { total: items.length, has_more: items.length > offset + 30, fuzzy: false, topics: [], items: items.slice(offset, offset + 30) }
@@ -64,6 +70,10 @@ export const before = {
     const item = (await all()).find(entry => entry.id === id && entry.type === type)
     if (!item) return null
     const base = { ...item, description: type === 'note' ? null : item.excerpt, content: item.excerpt, notes: null }
+    if (!item.mine && type === 'video') {
+      const { segments, transcript_status, transcript_error } = await inbox({ action: 'transcript', ids: [id] })
+      return segments ? { ...base, transcript_status, transcript_error, segments: segments.map(s => ({ start: s.start_time, text: s.text })) } : base
+    }
     if (!item.mine) return base
     const table = { video: 'kv_videos', link: 'kv_links', photo: 'kv_photos', note: 'kv_notes' }[type]
     const { data, error } = await sb.from(table).select(type === 'video' ? '*, segments:kv_video_segments(start_time,text)' : '*').eq('id', id).eq('user_id', await family.userId()).single()

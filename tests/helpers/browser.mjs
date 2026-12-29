@@ -15,6 +15,8 @@ export async function backend(page, answer) {
     let data
     if (url.pathname === '/auth/v1/token') data = { access_token: jwt, token_type: 'bearer', expires_in: 3600, refresh_token: 'synthetic', user }
     else if (url.pathname === '/auth/v1/user') data = user
+    // Asked at every start of Wissen: translate what is new. Answers nothing for the page.
+    else if (url.pathname === '/functions/v1/knowledge-inbox' && body?.action === 'heard' && !body.query) data = { videos: {} }
     else data = await answer(url.pathname, request.method(), body, url)
     if (data?.missing) return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ code: 'PGRST202', message: 'Could not find the function' }) })
     if (data?.refused) return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: '42501', message: data.refused }) })
