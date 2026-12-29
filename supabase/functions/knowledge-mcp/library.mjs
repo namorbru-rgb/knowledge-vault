@@ -18,7 +18,8 @@ export function searchTerms(query) {
 }
 /** Shortens endings («Übungen» finds «Übung») and covers ü/ue and ss/ß. `_` stands for any letter in the database. */
 export function spellings(word) {
-  const stem = word.length > 5 ? word.replace(/(en|er|em|es|e|n|s)$/, '') : word
+  // A stem under five letters would match far too much («rück» is also in «zurück»).
+  const short = word.replace(/(en|er|em|es|e|n|s)$/, ''), stem = short.length > 4 ? short : word
   const open = stem.replace(/[äöü]/g, '_')
   return [...new Set([open, open.replace(/ae|oe|(?<![aeq])ue/g, '_'), open.replace(/ss/g, 'ß'), open.replace(/ß/g, 'ss')])]
 }

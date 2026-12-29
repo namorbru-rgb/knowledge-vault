@@ -59,7 +59,8 @@ async function setup() {
 
 test('a question finds loosely matching entries, best first, and never those of strangers', async () => {
   assert.deepEqual(searchTerms('Was habe ich über Übungen für den Rücken?'), ['übungen', 'rücken'])
-  assert.ok(spellings('ruecken').includes('r_ck'))
+  assert.ok(spellings('ruecken').includes('r_cken'))
+  assert.deepEqual(spellings('übungen'), ['_bung'])
   assert.ok(spellings('aktuell').includes('aktuell'))
   const { db, client } = await setup()
   try {
