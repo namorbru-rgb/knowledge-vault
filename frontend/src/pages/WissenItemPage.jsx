@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import HubIcon from '../components/HubIcon'
+import FactCheck from '../components/FactCheck'
 import Highlight, { words } from '../components/Highlight'
 import { splitOriginal, splitSpeech } from '../lib/original'
 import { loadPeople } from './WissenPage'
@@ -118,6 +119,7 @@ export default function WissenItemPage() {
 
     {type !== 'note' && <h1 className="text-[23px] leading-snug font-bold break-words"><Highlight text={heading} query={query} /></h1>}
     {item.url && <a href={item.url} target="_blank" rel="noopener noreferrer" className="hub-button flex items-center justify-center">{type === 'video' ? `Video bei ${source} ansehen` : `${source} öffnen`}</a>}
+    <FactCheck item={item} />
     {description && <div className="reading whitespace-pre-line"><Highlight text={description} query={query} /></div>}
     {language && <details className="hub-more" open={inOriginal || undefined}><summary>Original auf {language}</summary><div className="reading whitespace-pre-line mt-3"><Highlight text={original} query={query} /></div></details>}
 

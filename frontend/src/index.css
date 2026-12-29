@@ -178,6 +178,18 @@ html.dark .chip[aria-pressed=true] { background: rgb(31 102 88); }
 .tile-body { padding: 8px 4px 0; }
 .tile-spoken { margin-top: 5px; font-size: 12.5px; line-height: 1.4; color: rgb(var(--text-muted)); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 mark { background: rgb(253 224 130 / .75); color: inherit; border-radius: 3px; }
+.tile-truth { position: absolute; right: 10px; bottom: 10px; height: 30px; padding: 0 9px; border-radius: 15px; display: grid; place-items: center; background: rgb(var(--bg-surface) / .94); }
+.truth { flex: none; display: inline-flex; align-items: flex-end; gap: 2.5px; height: 16px; --tone: 21 128 61; }
+.truth.is-mixed { --tone: 194 101 8; }
+.truth.is-bad { --tone: 200 30 30; }
+.truth.is-large { height: 24px; gap: 4px; }
+.truth i { width: 4.5px; border-radius: 1px; background: rgb(var(--text-muted) / .32); }
+.truth.is-large i { width: 7px; border-radius: 2px; }
+.truth i:nth-child(1) { height: 40%; } .truth i:nth-child(2) { height: 60%; } .truth i:nth-child(3) { height: 80%; } .truth i:nth-child(4) { height: 100%; }
+.truth i.is-on { background: rgb(var(--tone)); }
+html.dark .truth.is-good { --tone: 74 200 120; } html.dark .truth.is-mixed { --tone: 245 166 60; } html.dark .truth.is-bad { --tone: 248 113 113; }
+.truth-word.is-good { color: rgb(22 101 52); } .truth-word.is-mixed { color: rgb(146 72 4); } .truth-word.is-bad { color: rgb(185 28 28); }
+html.dark .truth-word.is-good { color: rgb(134 239 172); } html.dark .truth-word.is-mixed { color: rgb(252 200 120); } html.dark .truth-word.is-bad { color: rgb(252 165 165); }
 html.dark mark { background: rgb(180 134 24 / .5); }
 .skeleton { background: rgb(var(--bg-elevated)); border-radius: 18px; animation: wait 1.4s ease-in-out infinite alternate; }
 @keyframes wait { to { opacity: .5; } }

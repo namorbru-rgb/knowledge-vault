@@ -5,11 +5,13 @@ import HubIcon from '../components/HubIcon'
 import Highlight from '../components/Highlight'
 import AiPrompt from '../components/AiPrompt'
 import Cover from '../components/Cover'
+import { TruthBars } from '../components/FactCheck'
 import MovedBar from '../components/MovedBar'
 import TileMenu, { useLongPress } from '../components/TileMenu'
 import { family } from '../lib/family'
 import { library, accountEpoch, archiveLine, onLibraryChange, onLibraryReturn, pictureKey, pictures, savedOn, sourceName, titleOf, forgetPicture, lastMove, libraryTouched, stillDrawing, takeBack } from '../lib/library'
 import { coverOf } from '../lib/cover'
+import { RATING, levels, loadLevels, onLevels } from '../lib/factCheck'
 import { WIDE, shapeOf, youtubeStill } from '../lib/pictureShape'
 
 // Merkt sich Suche, Ergebnisse und Position, damit «Zurück» am selben Ort landet.
@@ -64,7 +66,7 @@ const shapeFor = (item, image) => (image ? image.shape : image === null ? coverO
 
 /** Kurz tippen öffnet den Link, ohne Link die Ansicht. Lange drücken öffnet das Menü.
  *  `image`: undefined = wird noch geholt, null = es gibt keines, sonst { url, shape }. */
-function Tile({ item, image, query, onMenu, onBroken }) {
+function Tile({ item, image, level, query, onMenu, onBroken }) {
   const press = useLongPress(() => onMenu(item))
   const box = useRef(null)
   const date = savedOn(item), archived = archiveLine(item)
@@ -79,6 +81,7 @@ function Tile({ item, image, query, onMenu, onBroken }) {
     <div ref={box} className={`tile-picture ${image === undefined ? 'is-waiting' : ''}`} style={{ aspectRatio: shape }}>
       {image ? <img src={image.url} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className={image.crop ? 'is-cropped' : ''} onError={() => onBroken(item)} /> : image === null && <Cover item={item} />}
       {(item.type === 'video' || image?.crop) && image !== undefined && <span className="tile-play"><svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2 0.500v11l9-5.500z" /></svg></span>}
+      {RATING[level] && <span className="tile-truth"><TruthBars level={level} /></span>}
     </div>
     <div className="tile-body">
       <h3><Highlight text={title} query={query} /></h3>
@@ -108,6 +111,7 @@ export default function WissenPage() {
   const [result, setResult] = useState(start?.result || empty)
   const [shownQuery, setShownQuery] = useState(start?.query || '')
   const [images, setImages] = useState({})
+  const [truth, setTruth] = useState(levels)
   const [menu, setMenu] = useState(null)
   const [moved, setMoved] = useState(lastMove.now)
   const unmoved = useCallback(() => { lastMove.now = null; setMoved(null) }, [])
@@ -196,6 +200,9 @@ export default function WissenPage() {
   useEffect(() => onLibraryReturn(() => refresh()), [refresh])
   useEffect(() => { let alive = true; loadPeople().then(found => alive && setPeople(found)).catch(() => {}); return () => { alive = false } }, [])
 
+  useEffect(() => onLevels(setTruth), [])
+  useEffect(() => { loadLevels() }, [result.items])
+
   // Eine gemerkte Bildadresse gilt nicht mehr, etwa weil der Eintrag verschoben wurde: einmal eine neue holen.
   const renewed = useRef(new Set()).current
   const renew = useCallback(async key => {
@@ -283,7 +290,7 @@ export default function WissenPage() {
     {error && <div role="alert" className="hub-feedback-error mt-3 flex items-center justify-between gap-3"><span>{error}</span><button className="font-semibold min-h-[44px]" onClick={() => fetchList(query, topic, owner)}>Neu laden</button></div>}
     {searching && !loading && result.total > 0 && <p className="text-sm text-muted mt-2" role="status">{result.fuzzy ? `Nichts Genaues zu «${shownQuery}». Das kommt dem am nächsten:` : `${result.total} Treffer zu «${shownQuery}»`}</p>}
     {loading && !result.items.length ? <div className="wall" aria-label="Lädt">{Array.from({ length: columns }, (_, c) => <div key={c}>{[220, 160, 240].map((height, i) => <div key={i} className="skeleton" style={{ height: height + (c % 2) * 30 }} />)}</div>)}</div>
-      : result.items.length ? <div className="wall" style={{ opacity: loading ? .55 : 1 }}>{wall.map((column, c) => <div key={c}>{column.map(item => <Tile key={item.id} item={item} image={pictureOf(item) ? images[pictureOf(item)] : null} query={shownQuery} onMenu={openMenu} onBroken={broken} />)}</div>)}</div>
+      : result.items.length ? <div className="wall" style={{ opacity: loading ? .55 : 1 }}>{wall.map((column, c) => <div key={c}>{column.map(item => <Tile key={item.id} item={item} image={pictureOf(item) ? images[pictureOf(item)] : null} level={truth[item.id]} query={shownQuery} onMenu={openMenu} onBroken={broken} />)}</div>)}</div>
       : !error && !loading && <div className="text-center py-16 px-6 text-muted">
         <p className="text-fg font-semibold text-lg">{searching ? `Nichts zu «${shownQuery}» ${person ? `bei ${person.name} ` : ''}gefunden` : topic ? 'Hier ist noch nichts' : person && !person.mine ? `Von ${person.name} ist hier noch nichts` : 'Noch nichts gemerkt'}</p>
         <p className="mt-2">{searching ? 'Versuch es mit einem anderen oder kürzeren Wort.' : person && !person.mine ? `Sobald ${person.name} etwas merkt und mit dir teilt, erscheint es hier.` : 'Tippe unten auf das Plus und füge einen Link ein.'}</p>
