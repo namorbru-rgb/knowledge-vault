@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { check, due, levelOf, material, ownersFor, readCheck, readClaims, states } from '../supabase/functions/knowledge-check/check.mjs'
+import { check, due, judgeNight, levelOf, material, nightPrompt, ownersFor, publicPage, readCheck, readClaims, states } from '../supabase/functions/knowledge-check/check.mjs'
+import { ARGS, readEvents, stopReason, work } from '../backend/fact-check/run.mjs'
 import { umlauts } from '../frontend/src/lib/umlauts.js'
 import { ownersFor as inboxOwners } from '../supabase/functions/knowledge-inbox/speech.mjs'
 
@@ -62,4 +63,37 @@ test('missing umlauts are put back without spoiling other words', () => {
   assert.equal(umlauts('Die Aerzte warnen, Steuern und Dauer der Statue bleiben, Phosphor und Koeffizient auch.'), 'Die Ärzte warnen, Steuern und Dauer der Statue bleiben, Phosphor und Koeffizient auch.')
   assert.equal(umlauts('gef\u00c3\u00a4hrlich und n\u00c3\u00b6tig, neue'), 'gefährlich und nötig, neue')
   assert.equal(umlauts('Für neue Israelis'), 'Für neue Israelis')
+})
+test('a nightly answer counts only with pages that exist', async () => {
+  const page = (body, status = 200, headers = { 'content-type': 'text/html' }) => new Response(body, { status, headers })
+  const web = { 'https://a.example/kohl': () => page('<html><title>Kohl &amp; Krebs</title>'), 'https://b.example/zu': () => page('', 403), 'https://c.example/weg': () => page(null, 302, { location: '/' }), 'https://c.example/': () => page('<title>Start</title>'),
+    'https://d.example/x': () => page(null, 302, { location: 'http://127.0.0.1/admin' }) }
+  const asked = [], fetcher = async url => { asked.push(url); return web[url]?.() ?? page('', 404) }
+  const claim = (urteil, ...quellen) => ({ aussage: 'Kohl heilt Krebs.', urteil, grund: 'Kein Beleg.', quellen })
+  const level = async (opened, ...claims) => judgeNight({ aussagen: claims, fazit: 'Kohl heilt nicht.' }, opened, fetcher)
+  const good = await level([], claim('widerlegt', 'https://a.example/kohl'))
+  assert.equal(good.level, '1'); assert.deepEqual(good.claims[0].quellen, [{ url: 'https://a.example/kohl', titel: 'Kohl & Krebs' }]); assert.equal(good.fazit, 'Kohl heilt nicht.')
+  for (const url of ['https://a.example/erfunden', 'https://b.example/zu', 'https://c.example/weg', 'https://d.example/x', 'https://www.facebook.com/x', 'http://a.example/kohl']) assert.equal((await level([], claim('belegt', url))).level, 'unclear', url)
+  assert.equal((await level(['https://b.example/zu'], claim('belegt', 'https://b.example/zu'))).level, '4')
+  assert.ok(!asked.some(url => /127\.0\.0\.1|facebook/.test(url)))
+  assert.equal((await level([])).level, 'none')
+  for (const bad of [null, {}, { aussagen: 'x' }]) assert.equal(await judgeNight(bad, [], fetcher), null)
+  for (const url of ['https://10.0.0.1/', 'https://localhost/', 'https://[::1]/', 'https://x.internal/', 'https://u:p@a.example/', 'https://a.example:8443/', 'https://m.youtube.com/x']) assert.equal(publicPage(url), false, url)
+  assert.match(nightPrompt('Kohl'), /Kernbotschaft[\s\S]*widerlegt[\s\S]*Kohl$/)
+})
+test('the nightly run stops when the subscription is used up and gives the entry back', async () => {
+  const run = async (answers, entries = 5) => {
+    const sent = []
+    const call = async body => { sent.push(body); return body.action === 'next' ? (entries-- > 0 ? { id: `e${entries}`, open: entries + 1 } : { id: null }) : { level: body.answer ? '4' : null } }
+    return { ...(await work({ call, ask: async () => answers.shift() ?? { answer: {}, opened: [] }, max: 3, log: () => {} })), sent }
+  }
+  assert.equal((await run([])).done, 3); assert.equal((await run([], 1)).done, 1)
+  const empty = await run([{ stop: 'Abo für jetzt aufgebraucht' }])
+  assert.equal(empty.done, 0); assert.deepEqual(empty.sent.at(-1), { action: 'release', id: 'e4' })
+  const broken = await run([{}, {}, {}])
+  assert.equal(broken.sent.filter(body => body.failed).length, 3); assert.equal(broken.stop, 'misslungen')
+  assert.match(stopReason("You've hit your usage limit."), /Abo/); assert.match(stopReason('Error: Not logged in. Run `codex login`'), /Anmeldung/); assert.equal(stopReason('stream disconnected'), null)
+  const events = ['{"type":"item.completed","item":{"type":"web_search","query":"x","action":{"type":"open_page","url":"https://a.example/x"}}}', 'kein JSON', '{"type":"turn.failed","error":{"message":"usage limit"}}'].join('\n')
+  assert.deepEqual(readEvents(events), { opened: ['https://a.example/x'], errors: 'usage limit' })
+  assert.ok(ARGS.join(' ').includes('--disable shell_tool') && ARGS.includes('read-only'))
 })

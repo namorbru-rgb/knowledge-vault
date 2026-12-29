@@ -1,0 +1,27 @@
+[Unit]
+Description=Family Hub: Fake-Check der offenen Einträge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Eigener Benutzer und eigene Kopie: sieht weder den Checkout noch andere Dienste und deren Schlüssel.
+User=family-hub-check
+ExecStart=/usr/bin/env node /opt/family-hub-fact-check/run.mjs
+Environment=PATH=/opt/family-hub-worker/bin:/opt/family-hub-fact-check/node_modules/.bin:/usr/bin:/bin
+Environment=HOME=/var/lib/family-hub-check
+Environment=CODEX_HOME=/var/lib/family-hub-check/codex
+Environment=FACT_CHECK_URL=https://nixakeaiibzhesdwtelw.supabase.co/functions/v1/knowledge-check
+Environment=FACT_CHECK_KEY_FILE=/var/lib/family-hub-check/key
+Environment=FACT_CHECK_MAX=60
+StateDirectory=family-hub-check
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/root -/opt/family-hub-puk -/opt/claude-workspace -/var/run/docker.sock
+MemoryMax=700M
+CPUQuota=50%
+TimeoutStartSec=5h
