@@ -113,6 +113,37 @@ export function readCheck(output, annotations, claims) {
   return { level, claims: checked, fazit: dropped || level === 'unclear' ? '' : clean(raw.fazit, 300) }
 }
 
+/** Same rule for a check made by a person's own assistant (action `save`): it names statements, verdicts and
+ *  sources, the bars are still counted here. `reachable` tells whether a page exists; an invented one does not count. */
+export async function readAssistant(input, reachable) {
+  if (!Array.isArray(input?.aussagen) || input.aussagen.length > 3) return null
+  const claims = input.aussagen.map(item => clean(item?.aussage, 300))
+  if (claims.some(text => !text) || input.aussagen.some(item => !VERDICTS.includes(item?.urteil))) return null
+  if (!claims.length) return { level: 'none', claims: [], fazit: '' }
+  const urls = [...new Set(input.aussagen.flatMap(item => (Array.isArray(item.quellen) ? item.quellen : []).slice(0, 3)))].filter(proof)
+  const real = await Promise.all(urls.map(reachable))
+  const annotations = urls.filter((_, i) => real[i]).map(url => ({ url_citation: { url, title: '' } }))
+  const urteile = input.aussagen.map((item, i) => ({ nr: i + 1, urteil: item.urteil, grund: item.grund, quellen: item.quellen }))
+  return readCheck(JSON.stringify({ urteile, fazit: input.fazit }), annotations, claims)
+}
+/** A public web page that may count as a source. */
+export function proof(url) {
+  try {
+    const u = new URL(url), host = u.hostname.toLowerCase()
+    return u.protocol === 'https:' && !u.port && !u.username && url.length <= 600 && /\.[a-z][a-z0-9-]+$/.test(host) && !/\.(local|internal|localhost)$/.test(host)
+      && !NO_PROOF.some(name => host === name || host.endsWith(`.${name}`))
+  } catch { return false }
+}
+/** Entries an assistant may take next: never checked first, then those that failed over a day ago; newest first. */
+export function queue(rows, all, now = Date.now()) {
+  return rows.filter(row => due(all.get(row.id), { now })).sort((a, b) => Number(all.has(a.id)) - Number(all.has(b.id)) || String(b.created_at).localeCompare(String(a.created_at)))
+}
+/** Title and transcript had time to arrive. */
+export function settled(row, now = Date.now()) {
+  const age = now - Date.parse(row.created_at)
+  return age > 300_000 && (!row.video || ['done', 'error'].includes(row.transcript_status || '') || age > 6 * 3600_000)
+}
+
 export async function ask(request, { key, fetcher = fetch }) {
   const response = await fetcher('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST', signal: AbortSignal.timeout(110_000), headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(request),

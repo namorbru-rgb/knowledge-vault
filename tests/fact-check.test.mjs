@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { check, due, levelOf, material, ownersFor, readCheck, readClaims, states } from '../supabase/functions/knowledge-check/check.mjs'
+import { check, due, levelOf, material, ownersFor, proof, queue, readAssistant, readCheck, readClaims, settled, states } from '../supabase/functions/knowledge-check/check.mjs'
 import { umlauts } from '../frontend/src/lib/umlauts.js'
 import { ownersFor as inboxOwners } from '../supabase/functions/knowledge-inbox/speech.mjs'
 
@@ -62,4 +62,27 @@ test('missing umlauts are put back without spoiling other words', () => {
   assert.equal(umlauts('Die Aerzte warnen, Steuern und Dauer der Statue bleiben, Phosphor und Koeffizient auch.'), 'Die Ärzte warnen, Steuern und Dauer der Statue bleiben, Phosphor und Koeffizient auch.')
   assert.equal(umlauts('gef\u00c3\u00a4hrlich und n\u00c3\u00b6tig, neue'), 'gefährlich und nötig, neue')
   assert.equal(umlauts('Für neue Israelis'), 'Für neue Israelis')
+})
+test('a check by the own assistant follows the same rules', async () => {
+  const item = (urteil, quellen, aussage = 'Kohl heilt Krebs.') => ({ aussage, urteil, grund: 'Darum.', quellen })
+  const there = async url => !url.includes('erfunden')
+  const good = await readAssistant({ aussagen: [item('widerlegt', ['https://www.krebsliga.ch/kohl'])], fazit: 'Kohl heilt nicht.' }, there)
+  assert.equal(good.level, '1'); assert.equal(good.claims[0].quellen[0].url, 'https://www.krebsliga.ch/kohl'); assert.equal(good.fazit, 'Kohl heilt nicht.')
+  // Without a real, reliable source the verdict falls, however sure the assistant is.
+  for (const url of ['https://erfunden.example/x', 'https://www.youtube.com/watch?v=1', 'http://a.example/x']) assert.equal((await readAssistant({ aussagen: [item('belegt', [url])], fazit: 'Ja.' }, there)).level, 'unclear', url)
+  assert.equal((await readAssistant({ aussagen: [], fazit: '' }, there)).level, 'none')
+  for (const bad of [null, {}, { aussagen: [item('stimmt', [])] }, { aussagen: [item('belegt', [], '')] }, { aussagen: Array(4).fill(item('belegt', [])) }]) assert.equal(await readAssistant(bad, there), null)
+})
+test('no address inside the network is ever opened as a source', () => {
+  for (const url of ['https://127.0.0.1/x', 'https://[::1]/', 'https://localhost/', 'https://a.internal/x', 'https://a.example:8443/', 'https://u:p@a.example/', 'ftp://a.example/', 'x']) assert.equal(proof(url), false, url)
+  assert.equal(proof('https://www.bag.admin.ch/de/impfen'), true)
+})
+test('the assistant gets new entries first and none twice', () => {
+  const now = Date.parse('2026-12-29T12:00:00Z'), at = hours => new Date(now - hours * 3600_000).toISOString()
+  const all = states([{ name: 'done.3', created_at: at(50) }, { name: 'old.failed', created_at: at(30) }, { name: 'fresh.failed', created_at: at(2) }])
+  const rows = [['old', 1], ['done', 1], ['fresh', 1], ['a', 9], ['b', 3]].map(([id, hours]) => ({ id, created_at: at(hours) }))
+  assert.deepEqual(queue(rows, all, now).map(row => row.id), ['b', 'a', 'old'])
+  assert.equal(settled({ created_at: at(1), video: true, transcript_status: 'pending' }, now), false)
+  assert.equal(settled({ created_at: at(7), video: true, transcript_status: 'pending' }, now), true)
+  assert.equal(settled({ created_at: at(1), video: false }, now), true)
 })

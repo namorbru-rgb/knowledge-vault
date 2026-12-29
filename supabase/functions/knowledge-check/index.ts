@@ -1,10 +1,12 @@
 // Wissen: fact check of saved links and videos (rules in check.mjs).
-//   levels  personal session – bars of all visible entries; checks new ones in the background
+//   levels  personal session – bars of all visible entries
 //   detail  personal session – claims, verdicts and sources of one visible entry
 //   check   personal session – check one visible entry now
+//   open    own assistant    – next unchecked entries with their text (through knowledge-mcp)
+//   save    own assistant    – keep the check the assistant made of one entry
 //   bulk    cron secret      – check the given entries (`dry` only tells, `force` checks again)
 import { createClient } from 'npm:@supabase/supabase-js@2.117.3'
-import { check, due, FOLDER, LEVELS, material, ownersFor, readPost, states, xPostId } from './check.mjs'
+import { check, due, FOLDER, LEVELS, material, ownersFor, queue, readAssistant, readPost, settled, states, xPostId } from './check.mjs'
 
 const base = Deno.env.get('SUPABASE_URL')!
 const service = createClient(base, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } })
@@ -12,8 +14,10 @@ const store = service.storage.from('kv-media')
 const key = (Deno.env.get('ORCHESTER_OPENROUTER_KEY') || Deno.env.get('OPENROUTER_API_KEY') || '').trim()
 const origins = new Set(['https://namorbru-rgb.github.io', 'http://localhost:5173', 'http://127.0.0.1:5173'])
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-/** Checks a day that people and new entries may start together; `bulk` does not count. */
+/** Paid checks a day that people may start; `bulk` does not count. */
 const DAILY = 60, STARTS = 'fact-check-starts'
+/** Checks a day by assistants, so the run never uses up the person's own ChatGPT allowance. */
+const ASSISTANT_DAILY = 80, ASSISTANT = 'fact-check-assistant'
 type Row = { id: string; user_id: string; url: string; title: string | null; description: string | null; summary?: string | null; main_text?: string | null; created_at: string; transcript_status?: string; video: boolean }
 type State = { state: string; at: number }
 
@@ -96,23 +100,60 @@ async function run(row: Row, before?: State) {
     return { id: row.id, status: 'failed', code: (problem as { status?: number }).status ?? 0, reason: (problem as { reason?: string }).reason }
   }
 }
+/** Started within the last day, at most `max`. */
+async function today(folder: string, max: number) {
+  const { data, error } = await store.list(folder, { limit: max, sortBy: { column: 'created_at', order: 'desc' } })
+  if (error) throw error
+  return data.filter(entry => Date.now() - Date.parse(entry.created_at || '') < 86400_000).length
+}
 /** Writes the start down first and counts afterwards, so requests side by side stay within the limit. */
 async function allowed(id: string) {
   await store.upload(`${STARTS}/${id}`, file({}), how(false))
-  const { data, error } = await store.list(STARTS, { limit: DAILY + 1, sortBy: { column: 'created_at', order: 'desc' } })
-  return !error && data.filter(entry => Date.now() - Date.parse(entry.created_at || '') < 86400_000).length <= DAILY
+  return await today(STARTS, DAILY + 1) <= DAILY
 }
-/** New entries, once their title and transcript had time to arrive. */
-async function checkNew(owners: string[], all: Map<string, State>) {
-  const since = new Date(Date.now() - 3 * 86400_000).toISOString()
-  const found = await Promise.all(['kv_videos', 'kv_links'].map(table => service.from(table).select('id').in('user_id', owners).gte('created_at', since).order('created_at', { ascending: false }).limit(500)))
-  const open = found.flatMap(result => (result.data || []).map(row => row.id)).filter(id => due(all.get(id))).slice(0, 200)
-  if (!open.length) return
-  const ready = (await read(open, owners)).filter(row => {
-    const age = Date.now() - Date.parse(row.created_at)
-    return age > 300_000 && (!row.video || ['done', 'error'].includes(row.transcript_status || '') || age > 6 * 3600_000)
-  })
-  await Promise.all(ready.slice(0, 4).map(async row => { if (await allowed(row.id)) await run(row, all.get(row.id)) }))
+/** Whose entries the person's assistants may read: the separate switch «KI-Assistenten von …». */
+async function assistantOwners(user: string) {
+  const { data, error } = await service.from('kv_mcp_shares').select('owner_id').eq('recipient_id', user)
+  if (error) throw error
+  const allowedToRead = new Set((data || []).map(share => share.owner_id))
+  return (await visibleOwners(user)).filter(owner => owner === user || allowedToRead.has(owner))
+}
+async function keep(id: string, state: string, value: unknown) {
+  const { error } = await store.upload(`${FOLDER}/${id}.${state}`, file(value), how(true))
+  if (error) throw error
+  await store.remove(['run', 'failed', ...LEVELS].filter(other => other !== state).map(other => `${FOLDER}/${id}.${other}`))
+}
+/** Only «there is no such page» counts against a source; many sites turn servers away. */
+async function reachable(url: string) {
+  try {
+    const answer = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'Mozilla/5.0' } })
+    await answer.body?.cancel()
+    return answer.status !== 404 && answer.status !== 410
+  } catch (problem) { return (problem as Error).name === 'TimeoutError' }
+}
+async function openFor(owners: string[], wanted: number) {
+  const left = ASSISTANT_DAILY - await today(ASSISTANT, ASSISTANT_DAILY)
+  const all = await known(), rows: { id: string; created_at: string }[] = []
+  for (const table of ['kv_videos', 'kv_links']) for (let from = 0; ; from += 1000) {
+    const { data, error } = await service.from(table).select('id,created_at').in('user_id', owners).order('id').range(from, from + 999)
+    if (error) throw error
+    rows.push(...data)
+    if (data.length < 1000) break
+  }
+  const waiting = queue(rows, all), entries = []
+  if (left <= 0) return { offen: waiting.length, eintraege: [], hinweis: 'Für heute genug. Morgen geht es weiter.' }
+  const ids = waiting.slice(0, 40).map(row => row.id)
+  const found = new Map((ids.length ? await read(ids, owners) : []).map(row => [row.id, row]))
+  for (const id of ids) {
+    const row = found.get(id)
+    if (!row || !settled(row)) continue
+    const { content, heard, titleOnly } = await contentOf(row)
+    // Nothing to read, so nothing to ask an assistant for.
+    if (!content) { await keep(id, 'unread', { level: 'unread', claims: [], fazit: '', heard, titleOnly, checked_at: new Date().toISOString() }); continue }
+    entries.push({ id, text: content.slice(0, 8000) })
+    if (entries.length >= Math.min(wanted, left)) break
+  }
+  return { offen: waiting.length, eintraege: entries }
 }
 
 Deno.serve(async req => {
@@ -127,7 +168,7 @@ Deno.serve(async req => {
   if (req.method !== 'POST' || (origin && !origins.has(origin))) return reply({ error: 'Forbidden' }, 403)
   try {
     const raw = await req.text()
-    if (raw.length > 5000) return reply({ error: 'Too large' }, 413)
+    if (raw.length > 12000) return reply({ error: 'Too large' }, 413)
     const input = JSON.parse(raw)
     if (input.action === 'bulk') {
       const { data: secrets, error } = await service.rpc('fh_push_runtime')
@@ -140,7 +181,7 @@ Deno.serve(async req => {
         return due(all.get(row.id), { force: input.force === true, asked: true }) ? await run(row, all.get(row.id)) : { id: row.id, status: 'exists' }
       })) })
     }
-    if (!['levels', 'detail', 'check'].includes(input.action)) return reply({ error: 'Unknown action' }, 400)
+    if (!['levels', 'detail', 'check', 'open', 'save'].includes(input.action)) return reply({ error: 'Unknown action' }, 400)
     const auth = req.headers.get('authorization') || ''
     if (!auth.startsWith('Bearer ')) return reply({ error: 'Unauthorized' }, 401)
     const { data: verified, error } = await service.auth.getUser(auth.slice(7))
@@ -148,16 +189,33 @@ Deno.serve(async req => {
     const personal = createClient(base, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: auth } }, auth: { persistSession: false, autoRefreshToken: false } })
     const { data: active, error: sessionError } = await personal.rpc('fh_session_active')
     if (sessionError || !active) return reply({ error: 'Session expired' }, 401)
-    const owners = await visibleOwners(verified.user.id)
+    const assistant = input.action === 'open' || input.action === 'save'
+    if (assistant) {
+      // Only a connection the person made for an assistant may do this, not every session of the app.
+      const { data: granted, error: unknown } = await personal.rpc('kv_mcp_oauth_access_active', { p_hash: await sha256(auth.slice(7)) })
+      if (unknown || granted !== true) return reply({ error: 'Unauthorized' }, 401)
+    }
+    const owners = assistant ? await assistantOwners(verified.user.id) : await visibleOwners(verified.user.id)
+    if (input.action === 'open') return reply(await openFor(owners, Math.min(Math.max(Number(input.limit) || 5, 1), 10)))
     if (input.action === 'levels') {
       const [all, visible] = await Promise.all([known(), idsOf(owners)])
-      runLater(checkNew(owners, all))
       return reply({ levels: Object.fromEntries([...all].filter(([id, { state }]) => LEVELS.includes(state) && visible.has(id)).map(([id, { state }]) => [id, state])) })
     }
     if (typeof input.id !== 'string' || !uuid.test(input.id)) return reply({ error: 'Invalid selection' }, 400)
     const [row] = await read([input.id], owners)
     if (!row) return reply({ error: 'Not found' }, 404)
     const all = await known(), before = all.get(row.id)
+    if (input.action === 'save') {
+      if (before && LEVELS.includes(before.state)) return reply({ gespeichert: false, grund: 'Schon geprüft.' })
+      if (await today(ASSISTANT, ASSISTANT_DAILY) >= ASSISTANT_DAILY) return reply({ gespeichert: false, grund: 'Für heute genug.' })
+      if (input.nicht_moeglich === true) { await keep(row.id, 'failed', {}); return reply({ gespeichert: true, balken: null }) }
+      const made = await readAssistant(input, reachable)
+      if (!made) return reply({ error: 'Invalid result' }, 400)
+      const { heard, titleOnly } = await contentOf(row)
+      await keep(row.id, made.level, { ...made, heard, titleOnly, by: 'assistant', checked_at: new Date().toISOString() })
+      await store.upload(`${ASSISTANT}/${row.id}`, file({}), how(false))
+      return reply({ gespeichert: true, balken: made.level })
+    }
     if (input.action === 'check' && due(before, { asked: true })) {
       if (!await allowed(row.id)) return reply({ error: 'Enough for today' }, 429)
       // Goes on when the app is closed meanwhile.

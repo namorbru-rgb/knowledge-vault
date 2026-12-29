@@ -22,7 +22,7 @@ export default function SettingsPage() {
         </ol>
         <p className="break-all rounded-xl bg-elevated px-3 py-2 text-sm select-all">{CONNECTOR}</p>
         <button type="button" className="hub-button" onClick={copy}>{copied ? 'Kopiert' : 'Adresse kopieren'}</button>
-        <p className="text-sm text-muted">Der Assistent liest dein Wissen und das, was andere für deine Assistenten freigegeben haben. Gesundheitseinträge und Dokumente sieht er nie, und ändern kann er nichts.</p>
+        <p className="text-sm text-muted">Der Assistent liest dein Wissen und das, was andere für deine Assistenten freigegeben haben. Gesundheitseinträge und Dokumente sieht er nie. Speichern kann er nur das Ergebnis eines Fake-Checks.</p>
       </section>
     </div>
   )

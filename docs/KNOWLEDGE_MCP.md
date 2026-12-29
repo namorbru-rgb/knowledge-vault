@@ -11,7 +11,7 @@ Getrennte ChatGPT-Konten können über **denselben** read-only MCP-Endpunkt mit 
 - Loginformular: `https://namorbru-rgb.github.io/knowledge-vault/#/oauth-authorize`, erscheint automatisch bei einer OAuth-Anfrage.
 - Bearer JWT aus dem Familienkonto wird gegen GoTrue, aktiven Auth-Session-Eintrag und eine zur Knowledge-OAuth-Sitzung gehörende Access-Token-SHA256-Bindung überprüft.
 - Kein statischer Service-Key / kein gemeinsames Familienpasswort im MCP-Client. Der verwendete `SUPABASE_SERVICE_ROLE_KEY` bleibt serverseitig nur im OAuth-Broker (Clientregistrierung und Refresh-Token-Hashspeicher).
-- Sämtliche MCP-Werkzeuge sind **read-only**.
+- Die MCP-Werkzeuge sind **read-only**, mit einer Ausnahme: `save_fact_check` legt das Ergebnis eines Fake-Checks ab.
 
 ## Werkzeuge
 
@@ -19,6 +19,12 @@ Getrennte ChatGPT-Konten können über **denselben** read-only MCP-Endpunkt mit 
 - `search_knowledge({query,types,limit,offset})`: Stichwortsuche wie in der App (`kv_mcp_find`): Wortteile, Umlaute, verwandte Wörter, Gesprochenes, Tippfehler.
 - `list_knowledge({types,limit,offset})`: sichtbare Einträge in Seiten zu max. 50 durchgehen; `has_more` beachten.
 - `get_knowledge_item({type,id,segment_offset,text_offset})`: Detail und volle gespeicherte Texte abrufen, lange Textfelder in 25.000-Zeichen-Seiten, Videotranskripte in 100-Segment-Seiten.
+- `next_fact_checks({limit})`: die nächsten ungeprüften Links und Videos mit Text, höchstens 10, samt Prüfregeln.
+- `save_fact_check({id,aussagen,fazit,nicht_moeglich})`: Ergebnis ablegen. `knowledge-check` rechnet die Balken, verwirft Quellen, die es nicht gibt, und überschreibt nie eine fertige Prüfung.
+
+## Fake-Check durch das eigene ChatGPT
+
+Eine geplante Aufgabe im ChatGPT der Person ruft `next_fact_checks` auf, prüft mit der Websuche und speichert mit `save_fact_check`. Es braucht weder Server noch Schlüssel; angemeldet ist nur das eigene Family-Hub-Konto. `knowledge-check` nimmt `open` und `save` nur mit einer lebenden Assistenten-Verbindung an und gibt nur eigene und für die KI-Assistenten freigegebene Links und Videos heraus, nie Notizen oder Fotos. Höchstens 80 Prüfungen je Tag, damit das Konto für die Person frei bleibt.
 
 Ausgabe verweist auf Kennungen/Original-URLs. Transkriptsegmente werden nur geliefert, wenn sie in `kv_video_segments` tatsächlich vorhanden sind. Das MCP kann leere Transkriptbestände nicht rekonstruieren und führt keine eigene Audio-/Bildanalyse durch.
 
