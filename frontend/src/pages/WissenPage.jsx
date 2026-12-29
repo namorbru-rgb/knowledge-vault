@@ -5,9 +5,10 @@ import HubIcon from '../components/HubIcon'
 import Highlight from '../components/Highlight'
 import AiPrompt from '../components/AiPrompt'
 import Cover from '../components/Cover'
+import MovedBar from '../components/MovedBar'
 import TileMenu, { useLongPress } from '../components/TileMenu'
 import { family } from '../lib/family'
-import { library, accountEpoch, archiveLine, onLibraryChange, onLibraryReturn, pictureKey, pictures, savedOn, sourceName, titleOf, forgetPicture, stillDrawing } from '../lib/library'
+import { library, accountEpoch, archiveLine, onLibraryChange, onLibraryReturn, pictureKey, pictures, savedOn, sourceName, titleOf, forgetPicture, lastMove, libraryTouched, stillDrawing, takeBack } from '../lib/library'
 import { coverOf } from '../lib/cover'
 import { WIDE, shapeOf, youtubeStill } from '../lib/pictureShape'
 
@@ -46,7 +47,7 @@ function useWall(items, columns, shapeFor) {
 }
 
 /** Wessen Wissen es gibt: zuerst das eigene, dann das der Familie. Allein braucht es keine Auswahl. */
-async function loadPeople() {
+export async function loadPeople() {
   const [own, members] = await Promise.all([family.userId(), family.members()])
   const people = members.filter(m => m.user_id).map(m => ({ id: m.user_id, name: m.display_name, mine: m.user_id === own }))
   return people.length > 1 ? people.sort((a, b) => b.mine - a.mine || a.name.localeCompare(b.name)) : []
@@ -108,6 +109,8 @@ export default function WissenPage() {
   const [shownQuery, setShownQuery] = useState(start?.query || '')
   const [images, setImages] = useState({})
   const [menu, setMenu] = useState(null)
+  const [moved, setMoved] = useState(lastMove.now)
+  const unmoved = useCallback(() => { lastMove.now = null; setMoved(null) }, [])
   const [hint, setHint] = useState(() => !seen())
   const learned = useCallback(() => { try { localStorage.setItem(HINT, '1') } catch {} setHint(false) }, [])
   const openMenu = useCallback(item => { setMenu(item); learned() }, [learned])
@@ -167,6 +170,15 @@ export default function WissenPage() {
     } catch (e) { if (ticket === run.current) setError(e.message) }
   }, [])
 
+  const onMoved = move => {
+    setMoved(move)
+    edited(move.item, owner ? null : { ...move.item, mine: false, owner_name: move.person.name })
+  }
+  async function undoMove() {
+    await takeBack(moved)
+    libraryTouched(); unmoved(); edited(moved.item, moved.item)
+  }
+
   useEffect(() => { if (new URLSearchParams(window.location.search).get('open') === 'health') navigate('/health', { replace: true, state: { reminder: true } }) }, [navigate])
   useEffect(() => {
     // Ein zweiter Lauf mit derselben Auswahl (StrictMode) ist keine Änderung und darf nicht nach oben springen.
@@ -184,11 +196,20 @@ export default function WissenPage() {
   useEffect(() => onLibraryReturn(() => refresh()), [refresh])
   useEffect(() => { let alive = true; loadPeople().then(found => alive && setPeople(found)).catch(() => {}); return () => { alive = false } }, [])
 
+  // Eine gemerkte Bildadresse gilt nicht mehr, etwa weil der Eintrag verschoben wurde: einmal eine neue holen.
+  const renewed = useRef(new Set()).current
+  const renew = useCallback(async key => {
+    forgetPicture(key)
+    if (key.startsWith('still:') || renewed.has(key)) return
+    renewed.add(key)
+    const url = (await pictures([key]).catch(() => ({})))[key], shape = url && await shapeOf(key, url)
+    if (shape) setImages(old => ({ ...old, [key]: { url, shape } }))
+  }, [renewed])
   // Bilder holen und ausmessen, bevor sie erscheinen. Was keines hat, bekommt sofort sein Titelbild.
   useEffect(() => {
     let alive = true
     const put = (key, image) => alive && setImages(old => (old[key]?.url === image?.url && key in old ? old : { ...old, [key]: image }))
-    const show = async (key, url) => { const shape = await shapeOf(key, url); put(key, shape ? { url, shape } : null); if (!shape) forgetPicture(key) }
+    const show = async (key, url) => { const shape = await shapeOf(key, url); put(key, shape ? { url, shape } : null); if (!shape) renew(key) }
     const keys = []
     for (const item of result.items) {
       const key = pictureOf(item), still = key?.startsWith('still:') && youtubeStill(item.url)
@@ -207,7 +228,7 @@ export default function WissenPage() {
     if (keys.length) fetchPictures(keys, 5)
     return () => { alive = false; clearTimeout(again) }
   }, [result.items]) // eslint-disable-line react-hooks/exhaustive-deps
-  const broken = useCallback(item => { const key = pictureOf(item); forgetPicture(key); setImages(old => ({ ...old, [key]: null })) }, [])
+  const broken = useCallback(item => { const key = pictureOf(item); setImages(old => ({ ...old, [key]: null })); renew(key) }, [renew])
 
   useEffect(() => {
     let scroll = window.scrollY
@@ -268,6 +289,7 @@ export default function WissenPage() {
         <p className="mt-2">{searching ? 'Versuch es mit einem anderen oder kürzeren Wort.' : person && !person.mine ? `Sobald ${person.name} etwas merkt und mit dir teilt, erscheint es hier.` : 'Tippe unten auf das Plus und füge einen Link ein.'}</p>
       </div>}
     {result.has_more && <div ref={more} className="py-8 text-center"><button className="hub-secondary-button" onClick={loadMore}>Mehr anzeigen</button></div>}
-    {menu && <TileMenu item={menu} query={shownQuery} onClose={closeMenu} onEdited={edited} />}
+    {menu && <TileMenu item={menu} query={shownQuery} people={people} onClose={closeMenu} onEdited={edited} onMoved={onMoved} />}
+    {moved && <MovedBar key={moved.at} move={moved} onUndo={undoMove} onDone={unmoved} />}
   </div>
 }

@@ -3,7 +3,8 @@ import { useLocation, useNavigate, useParams, useSearchParams } from 'react-rout
 import HubIcon from '../components/HubIcon'
 import Highlight, { words } from '../components/Highlight'
 import { splitOriginal, splitSpeech } from '../lib/original'
-import { TOPICS, change, forget, library, libraryChanged, photoUrl, pictureKey, pictures, savedOn, sourceName, titleOf, topicHue } from '../lib/library'
+import { loadPeople } from './WissenPage'
+import { TOPICS, canMove, change, forget, handTo, library, libraryChanged, photoUrl, pictureKey, pictures, savedOn, sourceName, titleOf, topicHue } from '../lib/library'
 import { transcriptMessage } from '../lib/transcriptStatus'
 
 // Fasst die kurzen Untertitel-Stücke zu lesbaren Absätzen zusammen.
@@ -31,7 +32,9 @@ export default function WissenItemPage() {
   const [noteState, setNoteState] = useState('')
   const [title, setTitle] = useState('')
   const [error, setError] = useState('')
-  const pending = useRef(null)
+  const [people, setPeople] = useState([])
+  const [moving, setMoving] = useState(false)
+  const pending = useRef(null), saving = useRef(null)
   const field = type === 'note' ? 'content' : 'notes'
 
   useEffect(() => {
@@ -47,12 +50,16 @@ export default function WissenItemPage() {
     return () => { alive = false }
   }, [type, id, field])
 
+  useEffect(() => { let alive = true; loadPeople().then(found => alive && setPeople(found)).catch(() => {}); return () => { alive = false } }, [])
+
   // Notizen speichern sich selbst, auch beim Verlassen der Seite.
   function flush() {
     if (!pending.current) return
     const { timer, entry, patch } = pending.current
     clearTimeout(timer); pending.current = null
-    return change(entry, patch).then(() => { setNoteState('Gespeichert'); libraryChanged() }).catch(e => setNoteState(e.message))
+    saving.current = change(entry, patch).then(() => { setNoteState('Gespeichert'); libraryChanged(); return true })
+      .catch(e => { pending.current ??= { entry, patch, timer: null }; setNoteState(e.message); return false })
+    return saving.current
   }
   useEffect(() => () => { flush() }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
   function write(value) {
@@ -65,6 +72,15 @@ export default function WissenItemPage() {
   async function save(patch, local = patch) {
     setError('')
     try { await change(item, patch); setItem(old => ({ ...old, ...local })); libraryChanged() } catch (e) { setError(e.message) }
+  }
+  async function hand(person) {
+    setMoving(true); setError('')
+    try {
+      // Das Antippen des Knopfs verlässt das Notizfeld; dann ist das Speichern schon unterwegs.
+      await saving.current
+      if (pending.current && !(await flush())) throw new Error('Deine Notiz konnte nicht gespeichert werden. Bitte nochmals versuchen.')
+      await handTo(item, person); libraryChanged(); navigate('/', { replace: true })
+    } catch (e) { setError(e.message); setMoving(false) }
   }
   async function remove() {
     if (!window.confirm('Diesen Eintrag endgültig löschen?')) return
@@ -135,6 +151,7 @@ export default function WissenItemPage() {
           <input className="hub-input" aria-label="Titel" maxLength={300} value={title} onChange={event => setTitle(event.target.value)} />
           <button className="hub-button">Speichern</button>
         </form></details>}
+      {canMove(item) && people.filter(person => !person.mine).map(person => <button key={person.id} className="hub-secondary-button" disabled={moving} onClick={() => hand(person)}>Zu {person.name} verschieben</button>)}
       <button className="hub-secondary-button !text-red-700 dark:!text-red-300" onClick={remove}>Löschen</button>
     </div>}
   </article>

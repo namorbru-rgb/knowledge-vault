@@ -121,6 +121,10 @@ needs her chosen address. Children remain profiles under a caregiver, without lo
   three days when the app starts; `{"action":"speech","ids":[…]}` does older ones, `"dry":true` only shows the result.
 - Until the library migration is installed, `heard` searches all visible transcripts and `transcript` shows those of
   the other person's videos, under the same sharing rule as the rest of Wissen.
+- Own links and videos can be moved to another member of the family (`move.mjs`, action `move`): the rows, transcript
+  lines, drawn picture and kept translations change their owner; date, title, text and note stay. All own entries for the same
+  link move together. Person and category belong to the mover's lists and are cleared. If the other person already has the
+  link, both notes stand in every entry for it, because the wall shows only one of them. `takeback` undoes it within one hour with a signed receipt that only the mover can use.
 - Until a picture exists, or without a title, a cover chosen by subject (`lib/cover.js`) fills the tile.
 - Preview pictures from Facebook expire, so `knowledge-inbox` stores a copy in the
   private bucket `kv-previews` (`<owner>/<type>/<entry>`). Saving fetches it at once;
