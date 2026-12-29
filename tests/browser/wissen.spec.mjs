@@ -649,10 +649,11 @@ test('the wall can be limited to one person, for browsing and searching', async 
 for (const from of ['the long press', 'editing', 'the details']) test(`an own link moves to the other person from ${from} and comes back`, async ({ page }) => {
   const state = world(), sent = []
   let broken = from === 'editing'
-  await backend(page, (path, method, body, url) => {
+  await backend(page, async (path, method, body, url) => {
+    if (method === 'PATCH') await new Promise(done => setTimeout(done, 300))
     if (path === '/functions/v1/knowledge-inbox' && ['move', 'takeback'].includes(body.action)) {
       if (broken) { broken = false; return { refused: 'down' } }
-      sent.push(body)
+      sent.push({ ...body, saved: state.writes.length })
       const item = state.items.find(entry => entry.id === (body.id || id(6)))
       Object.assign(item, body.action === 'move' ? { mine: false, owner_name: 'Tom' } : { mine: true, owner_name: 'Mara' })
       return body.action === 'move' ? { receipt: 'synthetic.receipt', already: false } : { ok: true }
@@ -689,7 +690,9 @@ for (const from of ['the long press', 'editing', 'the details']) test(`an own li
   await bar.getByRole('button', { name: 'Rückgängig' }).click()
   await expect(bar).toHaveCount(0)
   await expect(tile).toHaveCount(1)
-  expect(sent).toEqual([{ action: 'move', type: 'video', id: id(6), to: other }, { action: 'takeback', receipt: 'synthetic.receipt' }])
+  // The try that failed had already saved the note; the second one saves it again.
+  const saves = { 'the long press': 0, editing: 2, 'the details': 1 }[from]
+  expect(sent).toEqual([{ action: 'move', type: 'video', id: id(6), to: other, saved: saves }, { action: 'takeback', receipt: 'synthetic.receipt', saved: saves }])
 
   // Notes and other people's entries stay where they are.
   await page.locator('.tile', { hasText: 'Geschenkideen' }).click({ button: 'right' })

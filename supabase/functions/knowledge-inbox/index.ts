@@ -247,7 +247,8 @@ Deno.serve(async req => {
   if (req.method !== 'POST' || (origin && !origins.has(origin))) return reply({ error: 'Forbidden' }, 403)
   try {
     const raw = await req.text()
-    if (raw.length > 20000) return reply({ error: 'Too large' }, 413)
+    // A receipt for a move may carry long notes.
+    if (raw.length > (raw.includes('"receipt"') ? 200_000 : 20_000)) return reply({ error: 'Too large' }, 413)
     const input = JSON.parse(raw)
 
     if (['sweep', 'illustrate', 'translate', 'speech', 'handover'].includes(input.action)) {

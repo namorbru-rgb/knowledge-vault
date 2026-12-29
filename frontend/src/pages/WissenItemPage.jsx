@@ -34,7 +34,7 @@ export default function WissenItemPage() {
   const [error, setError] = useState('')
   const [people, setPeople] = useState([])
   const [moving, setMoving] = useState(false)
-  const pending = useRef(null)
+  const pending = useRef(null), saving = useRef(null)
   const field = type === 'note' ? 'content' : 'notes'
 
   useEffect(() => {
@@ -57,7 +57,9 @@ export default function WissenItemPage() {
     if (!pending.current) return
     const { timer, entry, patch } = pending.current
     clearTimeout(timer); pending.current = null
-    return change(entry, patch).then(() => { setNoteState('Gespeichert'); libraryChanged() }).catch(e => setNoteState(e.message))
+    saving.current = change(entry, patch).then(() => { setNoteState('Gespeichert'); libraryChanged(); return true })
+      .catch(e => { pending.current ??= { entry, patch, timer: null }; setNoteState(e.message); return false })
+    return saving.current
   }
   useEffect(() => () => { flush() }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
   function write(value) {
@@ -74,10 +76,9 @@ export default function WissenItemPage() {
   async function hand(person) {
     setMoving(true); setError('')
     try {
-      if (pending.current) {
-        const { timer, entry, patch } = pending.current
-        clearTimeout(timer); await change(entry, patch); pending.current = null
-      }
+      // Das Antippen des Knopfs verlässt das Notizfeld; dann ist das Speichern schon unterwegs.
+      await saving.current
+      if (pending.current && !(await flush())) throw new Error('Deine Notiz konnte nicht gespeichert werden. Bitte nochmals versuchen.')
       await handTo(item, person); libraryChanged(); navigate('/', { replace: true })
     } catch (e) { setError(e.message); setMoving(false) }
   }

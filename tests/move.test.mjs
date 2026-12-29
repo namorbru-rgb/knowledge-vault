@@ -79,9 +79,10 @@ test('a note of the other person for the same link stays visible, and later chan
   const { receipt, already } = await move(w, ask)
   assert.equal(already, true)
   assert.deepEqual([w.tables.kv_videos[0].notes, w.tables.kv_links[0].notes], ['meins\n\nihres', 'ihres'])
+  assert.equal(w.tables.kv_links[1].notes, 'ihres\n\nmeins')
   w.tables.kv_links[0].notes = 'neu'
   await takeBack(w, { user: 'tom', receipt, secret: 'synthetic', now: 2000 })
-  assert.deepEqual([w.tables.kv_videos[0].notes, w.tables.kv_links[0].notes, w.tables.kv_links[1].user_id], ['meins', 'neu', 'mara'])
+  assert.deepEqual([w.tables.kv_videos[0].notes, w.tables.kv_links[0].notes, w.tables.kv_links[1].user_id, w.tables.kv_links[1].notes], ['meins', 'neu', 'mara', 'ihres'])
 })
 test('a failure half way leaves everything as it was', async () => {
   for (const [what, fail] of Object.entries({
@@ -89,7 +90,7 @@ test('a failure half way leaves everything as it was', async () => {
     file: (name, patch) => name === 'kv-media' && patch.b === 'mara/translations/v1-aa',
     'second entry': (name, patch) => name === 'kv_links' && patch.user_id === 'mara',
   })) {
-    const w = world({ fail }); w.files['kv-media'].delete('mara/previews/v1')
+    const w = world({ fail }); w.tables.kv_links.push({ ...video(), id: 'l2', user_id: 'mara', notes: 'ihres' }); w.files['kv-media'].delete('mara/previews/v1')
     const before = state(w)
     await assert.rejects(move(w, ask), what)
     assert.deepEqual(state(w), before, what)

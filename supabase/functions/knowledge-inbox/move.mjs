@@ -79,6 +79,10 @@ async function sameLink(service, owner, url) {
   return found.flat()
 }
 
+/** Takes the mover's note out of the other person's entries again, unless it was changed since. */
+async function withoutAdded(service, owner, added) {
+  for (const { type, id, was, notes } of added) ok(await service.from(TABLES[type]).update({ notes: was }).eq('id', id).eq('user_id', owner).eq('notes', notes))
+}
 /** `{ receipt, already }`, or `{ refused }` when it is not the caller's entry or not a family member. */
 export async function move(service, { from, to, type, id, secret, now = Date.now() }) {
   if (!TABLES[type] || from === to) return { refused: 400 }
@@ -87,19 +91,29 @@ export async function move(service, { from, to, type, id, secret, now = Date.now
   const [row] = ok(await service.from(TABLES[type]).select('*').eq('id', id).eq('user_id', from))
   if (!row) return { refused: 404 }
   const [mine, theirs] = await Promise.all([sameLink(service, from, row.url), sameLink(service, to, row.url)])
-  const words = [...new Set(theirs.map(entry => entry.row.notes?.trim()).filter(Boolean))]
+  // The wall shows only one entry per link, whichever it is, so both people's notes must stand in all of them.
+  const notesOf = list => [...new Set(list.map(entry => entry.row.notes?.trim()).filter(Boolean))]
+  const joined = (own, others) => {
+    const more = others.filter(text => !(own || '').includes(text)).join('\n\n')
+    return more ? [own, more].filter(Boolean).join('\n\n') : null
+  }
+  const hers = notesOf(theirs), his = notesOf(mine)
   const entries = (mine.some(entry => entry.row.id === id) ? mine : [...mine, { type, row }]).map(entry => {
     // People and categories are the mover's own lists.
     const patch = { person_id: null, category_id: null }
-    // The wall shows only one entry per link, so the other person's own note must stand in this one too.
-    const more = words.filter(text => !(entry.row.notes || '').includes(text)).join('\n\n')
-    if (more) patch.notes = [entry.row.notes, more].filter(Boolean).join('\n\n')
+    const notes = joined(entry.row.notes, hers)
+    if (notes) patch.notes = notes
     return { ...entry, from, to, patch }
   })
-  const done = await handOverAll(service, entries)
+  const added = theirs.flatMap(({ type: kind, row: one }) => { const notes = joined(one.notes, his); return notes ? [{ type: kind, id: one.id, was: one.notes ?? null, notes }] : [] })
+  let done = []
+  try {
+    for (const note of added) ok(await service.from(TABLES[note.type]).update({ notes: note.notes }).eq('id', note.id).eq('user_id', to))
+    done = await handOverAll(service, entries)
+  } finally { if (!done.length) await withoutAdded(service, to, added).catch(() => undefined) }
   if (!done.length) return { refused: 404 }
   const items = done.map(entry => ({ type: entry.type, id: entry.row.id, back: Object.fromEntries(Object.keys(entry.patch).map(name => [name, entry.row[name] ?? null])), notes: entry.patch.notes }))
-  return { receipt: await sealed({ from, to, until: now + UNDO_MS, items }, secret), already: theirs.length > 0 }
+  return { receipt: await sealed({ from, to, until: now + UNDO_MS, items, added }, secret), already: theirs.length > 0 }
 }
 /** Gives back what the receipt names, as long as the other person still has it. */
 export async function takeBack(service, { user, receipt: text, secret, now = Date.now() }) {
@@ -115,5 +129,7 @@ export async function takeBack(service, { user, receipt: text, secret, now = Dat
     if ('notes' in patch && row.notes !== notes) delete patch.notes
     entries.push({ type, row, from: receipt.to, to: user, patch })
   }
-  return (await handOverAll(service, entries)).length ? { ok: true } : { refused: 404 }
+  if (!(await handOverAll(service, entries)).length) return { refused: 404 }
+  await withoutAdded(service, receipt.to, receipt.added)
+  return { ok: true }
 }
