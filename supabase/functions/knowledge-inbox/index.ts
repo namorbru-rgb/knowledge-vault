@@ -136,36 +136,26 @@ async function translateNew(owners: string[]) {
 }
 type Line = { id: string; video_id: string; user_id: string; start_time: number; text: string }
 const TRANSLATED = '%— Original (%'
-let qwenKey: string | null = null
-/** Romans Wahl: Qwen über das Orchester. If it does not answer, the usual model takes over. */
-async function speak(title: string, lines: string[], only?: string) {
-  if (only !== 'gemini') {
-    if (!qwenKey) qwenKey = (await service.rpc('orchester_qwen_key')).data
-    const made = qwenKey ? await translateSpeech(title, lines, { service: 'qwen', key: qwenKey }) : { failed: 0 }
-    if ('patch' in made || only) return { ...made, by: 'qwen' }
-  }
-  return { ...await translateSpeech(title, lines, { service: 'gemini', key: aiKey }), by: 'gemini' }
-}
 /** Translates what is said in one video. `dry` only shows it. */
-async function speechToGerman(video: string, how: { dry?: boolean; only?: string } = {}) {
+async function speechToGerman(video: string, how: { dry?: boolean } = {}) {
   const [{ data: about }, { data, error }] = await Promise.all([service.from('kv_videos').select('title').eq('id', video).single(),
     service.from('kv_video_segments').select('id,video_id,user_id,start_time,text').eq('video_id', video).not('text', 'like', TRANSLATED).order('start_time').order('id').limit(1000)])
   const lines = (data || []) as Line[], texts = lines.map(line => line.text)
   if (error || !about) return { id: video, status: 'failed' }
   if (!speechMayBeForeign(texts)) return { id: video, status: 'skipped' }
-  let by = '', cost = 0
-  const work = async () => { const made = await speak(about.title || '', texts, how.only); by = made.by; if ('cost' in made) cost = made.cost as number; return made }
+  let cost = 0
+  const work = async () => { const made = await translateSpeech(about.title || '', texts, { key: aiKey }); if ('cost' in made) cost = made.cost as number; return made }
   const patch = how.dry ? ((await work()) as { patch?: unknown }).patch : await translateOnce(service.storage.from('kv-media'), { id: video, user_id: lines[0].user_id, title: 'speech', description: texts.join('\n') }, work)
   const made = patch as { language?: string; lines?: string[] } | null
-  if (!made) return { id: video, status: 'failed', by }
-  if (!made.language) return { id: video, status: 'german', by, cost }
-  if (how.dry) return { id: video, status: 'foreign', by, cost, ...made }
+  if (!made) return { id: video, status: 'failed' }
+  if (!made.language) return { id: video, status: 'german', cost }
+  if (how.dry) return { id: video, status: 'foreign', cost, ...made }
   let saved = 0
   for (let at = 0; at < lines.length; at += 20) saved += (await Promise.all(lines.slice(at, at + 20).map(async (line, i) => {
     const text = withOriginal(made.lines![at + i], made.language!, line.text)
     return !text || !(await service.from('kv_video_segments').update({ text }).eq('id', line.id).eq('text', line.text)).error
   }))).filter(Boolean).length
-  return { id: video, status: saved === lines.length ? 'translated' : 'failed', by, cost, language: made.language }
+  return { id: video, status: saved === lines.length ? 'translated' : 'failed', cost, language: made.language }
 }
 /** Transcripts arrive minutes or hours after sharing; this looks for recent ones. */
 async function speechNew(owners: string[]) {

@@ -11,7 +11,7 @@ test('only foreign speech with something to say is translated', () => {
 })
 test('an answer counts only when every line is there and German', () => {
   const lines = ['Mix first.', 'Then bake.']
-  assert.deepEqual(readSpeech(lines, '<think>x</think>{"source":"Englisch","lines":{"1":"Zuerst mischen.","2":"Dann backen."}}'), { language: 'Englisch', lines: ['Zuerst mischen.', 'Dann backen.'] })
+  assert.deepEqual(readSpeech(lines, '{"source":"Englisch","lines":{"1":"Zuerst mischen.","2":"Dann backen."}}'), { language: 'Englisch', lines: ['Zuerst mischen.', 'Dann backen.'] })
   assert.equal(readSpeech(lines, '{"source":"Englisch","lines":{"1":"Zuerst mischen."}}'), null)
   assert.equal(readSpeech(lines, '{"source":"Englisch","lines":{"1":"Zuerst 混合.","2":"Dann backen."}}'), null)
   assert.equal(readSpeech(lines, '{"source":"Deutsch","lines":{"1":"Zuerst mischen.","2":"Dann backen."}}'), null)
@@ -25,12 +25,12 @@ test('long videos go in parts, only title and words are sent, a refusal does not
     return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ source: 'Englisch', lines: Object.fromEntries(Object.keys(asked.zeilen).map(n => [n, `Zeile ${asked.zeilen[n].slice(5)}`])) }) } }] }))
   }
   const lines = Array.from({ length: 90 }, (_, i) => `line ${i}`)
-  const { patch } = await translateSpeech('Brot', lines, { service: 'qwen', key: 'synthetic', fetcher })
+  const { patch } = await translateSpeech('Brot', lines, { key: 'synthetic', fetcher })
   assert.equal(patch.lines[89], 'Zeile 89')
   assert.equal(sent.length, 3)
   assert.deepEqual(Object.keys(sent[0]), ['titel', 'zeilen'])
-  assert.deepEqual(await translateSpeech('', ['x'], { service: 'qwen', key: 'x', fetcher: async () => new Response('', { status: 502 }) }), { failed: 502 })
-  assert.deepEqual(await translateSpeech('', ['x'], { service: 'qwen', key: 'x', fetcher: async () => { throw Error('down') } }), { failed: 0 })
+  assert.deepEqual(await translateSpeech('', ['x'], { key: 'x', fetcher: async () => new Response('', { status: 502 }) }), { failed: 502 })
+  assert.deepEqual(await translateSpeech('', ['x'], { key: 'x', fetcher: async () => { throw Error('down') } }), { failed: 0 })
 })
 test('search finds parts of words, accents and both languages', () => {
   assert.deepEqual(searchWords('Süsse  Äpfel, a'), ['susse', 'apfel'])
