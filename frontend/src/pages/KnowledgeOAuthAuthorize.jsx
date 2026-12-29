@@ -31,7 +31,8 @@ export default function KnowledgeOAuthAuthorize() {
           anderer, wenn sie es für deine KI-Assistenten freigegeben haben.</p>
         <p><strong>Nicht freigegeben:</strong> Gesundheitsdaten, Medikamente,
           private Dokumente und Firmendaten.</p>
-        <p>Der Assistent darf über diese Verbindung nichts erstellen, verändern oder löschen.
+        <p>Der Assistent kann keine Einträge erstellen, verändern oder löschen. Speichern darf er nur
+          das Ergebnis eines Fake-Checks.
           Du kannst die Verbindung später im Assistenten trennen.</p>
       </div>
       {!allowed?<p role="alert" className="text-red-600">Ungültige oder unvollständige Anmeldeanfrage. Starte die Verbindung erneut im Assistenten.</p>:
@@ -47,7 +48,7 @@ export default function KnowledgeOAuthAuthorize() {
             <input type="checkbox" name="consent" value="yes" checked={approved}
               onChange={e=>setApproved(e.target.checked)} required className="mt-1" />
             <span>Ich erlaube <strong>{client}</strong>, mein Wissen
-              für Antworten und Suche zu lesen.</span>
+              für Antworten und Suche zu lesen und Fake-Checks dazu zu speichern.</span>
           </label>
           {error&&<p role="alert" className="text-red-600">{error}</p>}
           <button className="hub-button w-full" type="submit" disabled={!approved}>
