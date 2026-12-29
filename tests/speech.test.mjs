@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { fold, heardIn, readSpeech, searchWords, speechMayBeForeign, translateSpeech, withOriginal, wordPattern } from '../supabase/functions/knowledge-inbox/speech.mjs'
+import { fold, heardIn, ownersFor, readSpeech, searchWords, speechMayBeForeign, translateSpeech, withOriginal, wordPattern } from '../supabase/functions/knowledge-inbox/speech.mjs'
 import { heardLine, splitSpeech } from '../frontend/src/lib/original.js'
 
 test('only foreign speech with something to say is translated', () => {
@@ -44,4 +44,9 @@ test('search finds parts of words, accents and both languages', () => {
   assert.equal(heardLine(text, line => line.includes('Äpfel')), 'Zwei Äpfel schälen')
   assert.equal(heardLine(text, line => line.includes('Peel')), 'Peel two apples')
   assert.deepEqual(splitSpeech([{ start: 0, text }, { start: 5, text: 'Ok' }]), { language: 'Englisch', german: [{ start: 0, text: 'Zwei Äpfel schälen' }, { start: 5, text: 'Ok' }], original: [{ start: 0, text: 'Peel two apples' }, { start: 5, text: 'Ok' }] })
+})
+test('a share ends when one of the two leaves the family', () => {
+  const members = [{ user_id: 'mara', family_id: 1 }, { user_id: 'tom', family_id: 1 }, { user_id: 'lea', family_id: 2 }]
+  assert.deepEqual(ownersFor('mara', ['tom', 'lea', 'gone'], members), ['mara', 'tom'])
+  assert.deepEqual(ownersFor('gone', ['tom'], members), ['gone'])
 })

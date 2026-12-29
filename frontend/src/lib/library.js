@@ -23,8 +23,15 @@ async function call(fn, args, fallback, notShared) {
   }
   try { return await fallback() } catch { throw failed() }
 }
+let translated = 0
+/** Übersetzt, was seit dem letzten Mal dazugekommen ist. Transkripte entstehen erst einige Zeit nach dem Teilen. */
+function translateNew() {
+  if (Date.now() - translated < 600_000) return
+  translated = Date.now()
+  void sb.functions.invoke('knowledge-inbox', { body: { action: 'heard' } }).catch(() => {})
+}
 export const library = {
-  list: ({ query = '', topic = null, owner = null, offset = 0 } = {}) =>
+  list: ({ query = '', topic = null, owner = null, offset = 0 } = {}) => translateNew() ||
     call('kv_library', { p_query: query, p_topic: topic, p_owner: owner, p_limit: 30, p_offset: offset }, () => before.list(query, offset, owner), owner && nothing),
   item: (type, id) => call('kv_library_item', { p_type: type, p_id: id }, () => before.item(type, id)),
 }

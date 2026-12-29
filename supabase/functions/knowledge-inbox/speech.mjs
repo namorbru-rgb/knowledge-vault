@@ -72,3 +72,8 @@ export function heardIn(segments, words) {
   for (const entry of Object.values(found)) { delete entry.most; entry.text = entry.text.slice(0, 1500) }
   return found
 }
+/** Sharing counts only between people who are in the same family now. */
+export function ownersFor(user, owners, members) {
+  const families = new Set(members.filter(member => member.user_id === user).map(member => member.family_id))
+  return [...new Set([user, ...owners.filter(owner => members.some(member => member.user_id === owner && families.has(member.family_id)))])]
+}

@@ -22,7 +22,6 @@ async function feed(offset) {
 }
 let entries = null
 async function load() {
-  void inbox({ action: 'heard' }) // Übersetzt, was seit dem letzten Mal dazugekommen ist.
   const rows = await feed(0)
   for (let offset = PAGE; rows.length === offset;) {
     const more = (await Promise.all([0, 1, 2, 3, 4].map(n => feed(offset + n * PAGE)))).flat()

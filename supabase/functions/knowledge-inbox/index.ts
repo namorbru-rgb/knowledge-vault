@@ -10,7 +10,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.117.3'
 import { capture } from './capture.mjs'
 import { claimed, density, drawPicture, isPlain, pictureTitle } from './illustrate.mjs'
 import { fetchPreview, isFacebook, isPost } from './preview.mjs'
-import { heardIn, searchWords, speechMayBeForeign, translateSpeech, withOriginal, wordPattern } from './speech.mjs'
+import { heardIn, ownersFor, searchWords, speechMayBeForeign, translateSpeech, withOriginal, wordPattern } from './speech.mjs'
 import { mayBeForeign, translate, translateOnce } from './translate.mjs'
 
 const base = Deno.env.get('SUPABASE_URL')!
@@ -64,10 +64,15 @@ function pictureLasts(address: string | null) {
 }
 // Until the library migration is installed there is no lasting picture store.
 // Then the app gets the provider's current address for entries this person may see.
+/** The person and whoever shares their Wissen with them, as long as both belong to the same family. */
 async function visibleOwners(user: string) {
   const { data: shares, error } = await service.from('fh_knowledge_shares').select('owner_id').eq('recipient_id', user)
   if (error) throw error
-  return [user, ...(shares || []).map(s => s.owner_id)]
+  const others = (shares || []).map(share => share.owner_id)
+  if (!others.length) return [user]
+  const { data: members, error: unknown } = await service.from('fh_members').select('user_id,family_id').in('user_id', [user, ...others])
+  if (unknown) throw unknown
+  return ownersFor(user, others, members || [])
 }
 type Row = { id: string; user_id: string; url: string; title: string | null; description: string | null; summary?: string | null; created_at: string | null; thumbnail_url: string | null; video: boolean }
 /** `owners` limits whose entries are read; only the server's own job leaves it out. */
