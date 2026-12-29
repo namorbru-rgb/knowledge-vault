@@ -171,6 +171,25 @@ test('one plus saves links and notes and recognises duplicates', async ({ page }
   expect(state.writes[2]).toMatchObject({ path: '/rest/v1/kv_notes', body: { content: 'Milch kaufen' } })
 })
 
+test('a link from the chat of an assistant opens the filled field, also after signing in, and saves only on request', async ({ page }) => {
+  const state = world()
+  await backend(page, state.answer)
+  await page.goto(`/knowledge-vault/#merken=${encodeURIComponent('Notiz aus dem Chat\nMit 100% Süssem')}`)
+  await page.getByLabel('E-Mail', { exact: true }).fill('synthetic@example.invalid')
+  await page.getByLabel('Passwort', { exact: true }).fill('synthetic-password')
+  await page.getByRole('button', { name: 'Anmelden', exact: true }).click()
+  await expect(page.getByLabel('Link oder Notiz')).toHaveValue('Notiz aus dem Chat\nMit 100% Süssem')
+  expect(state.writes).toHaveLength(0)
+  await page.getByRole('dialog').getByRole('button', { name: 'Merken', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Gemerkt' })).toBeVisible()
+  expect(state.writes[0].body.content).toBe('Notiz aus dem Chat\nMit 100% Süssem')
+  await page.getByRole('button', { name: 'Schliessen' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(new URL(page.url()).hash).toBe('')
+  await page.locator('.app-add').click()
+  await expect(page.getByLabel('Link oder Notiz')).toHaveValue('')
+})
+
 test('an entry can be annotated, sorted and removed', async ({ page }) => {
   const state = world()
   await backend(page, state.answer)

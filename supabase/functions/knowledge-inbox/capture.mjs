@@ -33,6 +33,21 @@ export function readRequest(address) {
   return { key, link: findUrl(text) }
 }
 
+/** Saves a link for one person unless it is there already: `{ entry }`, `{ existing }` or `{ failed }`. */
+export async function addLink(db, user, link) {
+  const same = urlKey(link), pattern = `%${same.split(/[?&]/)[0].replace(/[\\%_]/g, '\\$&')}%`
+  const saved = await Promise.all(['kv_videos', 'kv_links'].map(table => db.from(table).select('id,url').eq('user_id', user).ilike('url', pattern)))
+  if (saved.some(result => result.error)) return { failed: true }
+  const [video, page] = saved.map(result => result.data.find(row => urlKey(row.url) === same))
+  if (video || page) return { existing: { type: video ? 'video' : 'link', id: (video || page).id } }
+
+  const type = kindOf(link)
+  const row = { user_id: user, url: link, title: link, created_at: new Date().toISOString() }
+  // The link service would only find the sign-in page of X or Facebook and spoil author and text with it.
+  const added = await db.from(type === 'video' ? 'kv_videos' : 'kv_links').insert(type === 'video' ? { ...row, transcript_status: 'pending' } : { ...row, status: isPost(link) || isFacebook(link) ? 'done' : 'pending' }).select('id').single()
+  return added.error ? { failed: true } : { entry: { type, id: added.data.id, url: link } }
+}
+
 /** Returns the message for the person, and the new entry if one was added. */
 export async function capture(service, address) {
   const { key, link } = readRequest(address)
@@ -48,15 +63,8 @@ export async function capture(service, address) {
   if (!member.data) return wrong
   if (!link) return { status: 400, message: 'Es kam kein Link an. Teile den Beitrag oder die Seite selbst.' }
 
-  const same = urlKey(link), pattern = `%${same.split(/[?&]/)[0].replace(/[\\%_]/g, '\\$&')}%`
-  const saved = await Promise.all(['kv_videos', 'kv_links'].map(table => service.from(table).select('url').eq('user_id', user).ilike('url', pattern)))
-  if (saved.some(result => result.error)) return failed
-  if (saved.some(result => result.data.some(row => urlKey(row.url) === same))) return { status: 200, message: 'Das hast du schon gemerkt.' }
-
-  const type = kindOf(link)
-  const row = { user_id: user, url: link, title: link, created_at: new Date().toISOString() }
-  // The link service would only find the sign-in page of X or Facebook and spoil author and text with it.
-  const added = await service.from(type === 'video' ? 'kv_videos' : 'kv_links').insert(type === 'video' ? { ...row, transcript_status: 'pending' } : { ...row, status: isPost(link) || isFacebook(link) ? 'done' : 'pending' }).select('id').single()
-  if (added.error) return failed
-  return { status: 200, message: `Gemerkt bei ${member.data.display_name}.`, entry: { type, id: added.data.id, url: link } }
+  const added = await addLink(service, user, link)
+  if (added.failed) return failed
+  if (added.existing) return { status: 200, message: 'Das hast du schon gemerkt.' }
+  return { status: 200, message: `Gemerkt bei ${member.data.display_name}.`, entry: added.entry }
 }
