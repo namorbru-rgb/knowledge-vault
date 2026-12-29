@@ -7,6 +7,7 @@ export const RATING = {
   2: { bars: 2, word: 'Nur teilweise wahr', tone: 'mixed' },
   1: { bars: 1, word: 'Falsch', tone: 'bad' },
   unclear: { bars: 0, word: 'Nicht überprüfbar', tone: 'open' },
+  unread: { bars: 0, word: 'Kein Text zum Prüfen', tone: 'open' },
 }
 export const canCheck = item => ['video', 'link'].includes(item.type)
 

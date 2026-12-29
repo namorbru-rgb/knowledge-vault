@@ -96,7 +96,7 @@ test('the fake check shows bars on the wall, reasons and sources in the details,
   await page.getByRole('button', { name: 'Zurück' }).click()
 
   await openDetails(page, tile('Kartoffelbrot'))
-  await expect(box.getByText('stellt keine Behauptung auf')).toBeVisible()
+  await expect(box.getByText('keine Information drin')).toBeVisible()
   await page.getByRole('button', { name: 'Zurück' }).click()
 
   await openDetails(page, tile('Vorratsschrank'))

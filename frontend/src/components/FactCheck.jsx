@@ -40,9 +40,10 @@ export default function FactCheck({ item }) {
     <h2 className="font-semibold text-lg mb-2">Fake-Check</h2>
     {running ? <p className="text-muted" role="status">Wird geprüft. Das dauert ein bis zwei Minuten, du kannst die Seite verlassen.</p>
       : !result ? <button className="hub-secondary-button" onClick={start}>Jetzt prüfen</button>
-        : !rating ? <p className="text-muted">{result.unread ? 'Zu diesem Eintrag gibt es keinen Text, den man prüfen könnte.' : 'Hier gibt es nichts zu prüfen: Der Beitrag stellt keine Behauptung auf.'}</p>
+        : !rating ? <p className="text-muted">Hier steckt keine Information drin, die man prüfen könnte.</p>
           : <>
             <p className="flex items-center gap-3 font-semibold"><TruthBars level={result.level} large />{rating.word}</p>
+            {result.level === 'unread' && <p className="reading mt-2">Weder Titel noch Text oder Gesprochenes liegen vor. Darum gibt es kein Urteil.</p>}
             {result.fazit && <p className="reading mt-2">{umlauts(result.fazit)}</p>}
             <ul className="mt-4 space-y-4">{result.claims.map((claim, i) => { const [word, tone] = VERDICT[claim.urteil] || VERDICT['nicht überprüfbar']; return <li key={i}>
               <p className="reading">«{umlauts(claim.aussage)}»</p>
@@ -50,8 +51,8 @@ export default function FactCheck({ item }) {
               {claim.quellen.length > 0 && <ul className="text-sm mt-1">{claim.quellen.map(source => <li key={source.url}><a className="underline break-words inline-block py-1.5" href={source.url} target="_blank" rel="noopener noreferrer">{source.titel}</a></li>)}</ul>}
             </li> })}</ul>
           </>}
-    {result && !result.heard && !result.unread && <p className="text-sm text-muted mt-3">Vom Video lag nur der Begleittext vor, nicht das Gesprochene.</p>}
-    {rating && <p className="text-sm text-muted mt-3">Von einer KI mit Websuche geprüft. Fehler sind möglich, bei Gesundheitsfragen ersetzt das keine Ärztin.</p>}
+    {result?.claims.length > 0 && (result.titleOnly || !result.heard) && <p className="text-sm text-muted mt-3">{result.titleOnly ? 'Geprüft wurde nur, was im Titel steht.' : 'Vom Video lag nur der Begleittext vor, nicht das Gesprochene.'}</p>}
+    {result?.claims.length > 0 && <p className="text-sm text-muted mt-3">Von einer KI mit Websuche geprüft. Fehler sind möglich, bei Gesundheitsfragen ersetzt das keine Ärztin.</p>}
     {error && <p role="alert" className="hub-feedback-error mt-3">{error}</p>}
   </section>
 }

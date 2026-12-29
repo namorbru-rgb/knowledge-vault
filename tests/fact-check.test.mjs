@@ -30,15 +30,16 @@ test('only the German text goes out, and too little text is not judged', () => {
   assert.match(text, /Gesprochen\nEsst jeden Tag Kohl/); assert.doesNotMatch(text, /Cabbage|Original/)
   assert.equal(material({ url: 'https://a.example', title: 'https://a.example', description: '#rezept #viral' }), null)
   const archived = { url: 'https://x.com/a/status/12345', title: 'Notiz von jemandem über einen Beitrag zu Batterien', summary: 'X · @a · Linkarchiv · K-1' }
-  assert.equal(material(archived), null)
+  // Without the post itself, the information in the title is what can be checked.
+  assert.match(material(archived), /^## Titel\nNotiz/)
   assert.match(material(archived, { post: 'A: Diese Batterie hält hundert Jahre, sagt der Hersteller.' }), /hundert Jahre/)
 })
 test('the paid search runs only when there is something to check', async () => {
   const sent = []
   const fetcher = (...outputs) => async (url, init) => { sent.push(JSON.parse(init.body)); return new Response(JSON.stringify({ choices: [{ message: outputs.shift() }], usage: { cost: .01 } })) }
-  assert.equal((await check(null, { key: 'k', fetcher: fetcher() })).level, 'none'); assert.equal(sent.length, 0)
-  assert.equal((await check('Rezept', { key: 'k', fetcher: fetcher({ content: '{"behauptungen":[]}' }) })).level, 'none'); assert.equal(sent.length, 1)
-  const made = await check('Kohl', { key: 'k', fetcher: fetcher({ content: '{"behauptungen":["Kohl heilt Krebs."]}' }, { content: answer([{ nr: 1, urteil: 'widerlegt', grund: 'Nein.', quellen: ['https://a.example/x'] }]), annotations: cite('https://a.example/x') }) })
+  assert.equal((await check(null, { key: 'k', fetcher: fetcher() })).level, 'unread'); assert.equal(sent.length, 0)
+  assert.equal((await check('Rezept', { key: 'k', fetcher: fetcher({ content: '{"aussagen":[]}' }) })).level, 'none'); assert.equal(sent.length, 1)
+  const made = await check('Kohl', { key: 'k', fetcher: fetcher({ content: '{"aussagen":["Kohl heilt Krebs."]}' }, { content: answer([{ nr: 1, urteil: 'widerlegt', grund: 'Nein.', quellen: ['https://a.example/x'] }]), annotations: cite('https://a.example/x') }) })
   assert.equal(made.level, '1'); assert.equal(made.cost, .02)
   assert.ok(sent.every(request => request.provider.zdr === true)); assert.equal(sent[2].tools[0].type, 'openrouter:web_search')
   await assert.rejects(check('Kohl', { key: 'k', fetcher: async () => new Response('limit', { status: 402 }) }), { status: 402 })
@@ -59,5 +60,6 @@ test('who may see a check follows the same rule as the rest of Wissen', () => {
 test('missing umlauts are put back without spoiling other words', () => {
   assert.equal(umlauts('Kuechenreste koennen fuer Gurken zuerst nuetzlich sein, sagt eine neue Quelle aus Israel aktuell.'), 'Küchenreste können für Gurken zuerst nützlich sein, sagt eine neue Quelle aus Israel aktuell.')
   assert.equal(umlauts('Die Aerzte warnen, Steuern und Dauer der Statue bleiben, Phosphor und Koeffizient auch.'), 'Die Ärzte warnen, Steuern und Dauer der Statue bleiben, Phosphor und Koeffizient auch.')
+  assert.equal(umlauts('gef\u00c3\u00a4hrlich und n\u00c3\u00b6tig, neue'), 'gefährlich und nötig, neue')
   assert.equal(umlauts('Für neue Israelis'), 'Für neue Israelis')
 })
