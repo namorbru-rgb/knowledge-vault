@@ -4,9 +4,9 @@ import HubIcon from './HubIcon'
 import { library, libraryChanged, loadPreview, pictureKey, pictures, readInput, remember, rememberPhoto, titleOf } from '../lib/library'
 
 // Ein Feld für alles: Link, Notiz oder Foto. Die Art erkennt die App selbst.
-export default function AddSheet({ onClose }) {
+export default function AddSheet({ onClose, initial = '' }) {
   const navigate = useNavigate()
-  const [text, setText] = useState('')
+  const [text, setText] = useState(initial)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(null)

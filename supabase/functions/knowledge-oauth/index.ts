@@ -188,7 +188,7 @@ function metadata(): Response {
     grant_types_supported: ['authorization_code', 'refresh_token'],
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: ['none'],
-    scopes_supported: ['knowledge:read'],
+    scopes_supported: ['knowledge:read', 'knowledge:write'],
     service_documentation: 'https://github.com/namorbru-rgb/knowledge-vault/blob/main/docs/KNOWLEDGE_MCP.md',
   });
 }
@@ -310,7 +310,7 @@ function tokenResponse(session: GotrueSession, refreshHandle: string): Response 
     token_type: 'bearer',
     expires_in: session.expires_in ?? 3600,
     refresh_token: refreshHandle,
-    scope: 'knowledge:read',
+    scope: 'knowledge:read knowledge:write',
   });
 }
 

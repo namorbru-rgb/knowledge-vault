@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Outlet, NavLink, useLocation } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Outlet, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import HubIcon from './HubIcon'
 import AddSheet from './AddSheet'
 
@@ -14,11 +14,18 @@ const underMore = ['/mehr', '/documents', '/family', '/settings', '/voice', '/te
 
 export default function Layout() {
   const [adding, setAdding] = useState(false)
-  const { pathname } = useLocation()
+  const { pathname, hash } = useLocation(), navigate = useNavigate()
+  // Vorbereiteter Eintrag aus dem Chat eines KI-Assistenten: füllt das Feld aus, gespeichert wird erst mit «Merken».
+  // Der Text bleibt bis zum Schliessen in der Adresse, denn beim Anmelden wird diese Ansicht nochmals aufgebaut.
+  const prepared = useMemo(() => {
+    if (!hash.startsWith('#merken=')) return ''
+    try { return decodeURIComponent(hash.slice(8)).slice(0, 4000).trim() } catch { return '' }
+  }, [hash])
   // Im Kalender legt das Plus einen Termin an, bei den Dokumenten ein Dokument, überall sonst merkt es sich etwas.
   const [newEvent, setNewEvent] = useState(false)
   const ownEntry = { '/calendar': 'Neuer Termin', '/documents': 'Neues Dokument' }[pathname]
   useEffect(() => { window.scrollTo(0, 0); setNewEvent(false) }, [pathname])
+  const closeSheet = useCallback(() => { setAdding(false); if (hash) navigate(pathname, { replace: true }) }, [hash, pathname])
   const active = to => (to === '/' ? pathname === '/' || pathname.startsWith('/wissen/')
     : to === '/mehr' ? underMore.includes(pathname) : pathname === to)
   const link = item => <NavLink key={item.to} to={item.to} className={active(item.to) ? 'active' : ''} aria-current={active(item.to) ? 'page' : undefined}>
@@ -38,6 +45,6 @@ export default function Layout() {
       <button className="app-add" aria-label={ownEntry || 'Merken'} onClick={() => (ownEntry ? setNewEvent(true) : setAdding(true))}><HubIcon name="plus" className="w-7 h-7" /></button>
       {areas.slice(2).map(link)}
     </nav>
-    {adding && <AddSheet onClose={() => setAdding(false)} />}
+    {(adding || prepared) && <AddSheet key={prepared} initial={prepared} onClose={closeSheet} />}
   </div>
 }
