@@ -109,6 +109,12 @@ needs her chosen address. Children remain profiles under a caregiver, without lo
   or only a logo on an empty background, and keeps them in `kv-media` at `<owner>/previews/<entry>`. New entries get
   theirs by themselves, at most 60 a day per person (claims in `<owner>/preview-claims`), and `kv-previews` takes them over once the library migration runs; `{"action":"illustrate","ids":[…]}` with the cron secret draws
   older ones (`dry` only tells, `force` draws again). Only the title leaves the project.
+- Foreign-language titles and texts are put into German by `knowledge-inbox` (`translate.mjs`, OpenRouter, providers
+  without storage, about a quarter of a US cent each). The original stays in the same column below the line
+  `— Original (Sprache) —`, so search and assistants still find it; the app folds it away (`lib/original.js`).
+  Shared links are translated at once and looked at again for three days whenever the app asks for pictures, because
+  the workers write titles later. Results are kept in `kv-media` at `<owner>/translations`, at most 100 a day per
+  person; `{"action":"translate","ids":[…]}` with the cron secret does older ones. Transcripts stay as spoken.
 - Until a picture exists, or without a title, a cover chosen by subject (`lib/cover.js`) fills the tile.
 - Preview pictures from Facebook expire, so `knowledge-inbox` stores a copy in the
   private bucket `kv-previews` (`<owner>/<type>/<entry>`). Saving fetches it at once;

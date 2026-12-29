@@ -4,6 +4,14 @@
 // die Version hoch.
 export const changelog = [
   {
+    date: '2026-12-29',
+    title: 'Wissen auf Deutsch',
+    changes: [
+      'Fremdsprachige Titel und Texte erscheinen auf Deutsch, auch bei neu geteilten Links',
+      'Das Original steht unter «Details» und bleibt über die Suche auffindbar',
+    ],
+  },
+  {
     date: '2026-12-28',
     title: 'Richtige Bilder statt Symbolen',
     changes: ['Beiträge ohne eigenes Bild oder nur mit einem Logo bekommen ein gezeichnetes Bild passend zum Inhalt'],

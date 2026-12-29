@@ -85,8 +85,8 @@ export async function pictures(keys, onPart) {
   })
   for (let i = 0; i < live.length; i += 8) fetchPart(live.slice(i, i + 8), async part => {
     const { data } = await loadPreview(part.map(key => key.slice(5)))
-    // Ohne Bild (z. B. nur nach Anmeldung sichtbar) erst in einer Stunde wieder versuchen.
-    for (const row of data?.results || []) store(`live:${row.id}`, row.picture || '', row.picture ? lasts(row.picture) : 3600)
+    // Ohne Bild (z. B. nur nach Anmeldung sichtbar) erst in einer Stunde wieder versuchen; eben Geteiltes wird noch gezeichnet.
+    for (const row of data?.results || []) store(`live:${row.id}`, row.picture || '', row.picture ? lasts(row.picture) : row.soon ? 20 : 3600)
   })
   const jobs = new Set(wanted.map(key => waiting.get(key)).filter(Boolean))
   if (onPart) { onPart(result()); jobs.forEach(job => job.then(() => onPart(result()))) }
