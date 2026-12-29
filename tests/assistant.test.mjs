@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { PGlite } from '@electric-sql/pglite'
-import { addNote, entryLink, looseSearch, saveLink, searchTerms, spellings } from '../supabase/functions/knowledge-mcp/library.mjs'
+import { addNote, entryLink, looseSearch, saveLink, searchTerms, spellings, wholeEntry } from '../supabase/functions/knowledge-mcp/library.mjs'
 
 const A = '00000000-0000-4000-8000-000000000001', B = '00000000-0000-4000-8000-000000000002', C = '00000000-0000-4000-8000-000000000003'
 
@@ -35,7 +35,7 @@ async function setup() {
       try { return { data: (await db.query(sql, params)).rows, error: null } } catch (error) { return { data: null, error } } finally { await db.exec('reset role') }
     }
     return {
-      rpc: async (name, p) => { const { data, error } = await run(`select ${name}($1,$2,$3,$4) as r`, [p.p_query, p.p_types, p.p_limit, p.p_offset]); return { data: data?.[0].r, error } },
+      rpc: async (name, p) => { const values = Object.values(p), { data, error } = await run(`select ${name}(${values.map((_, i) => `$${i + 1}`)}) as r`, values); return { data: data?.[0].r, error } },
       from: table => {
         const where = [], params = []; let head = columns => `select ${columns} from ${table}`, columns = '*', tail = false
         const put = value => `$${params.push(value)}`
@@ -107,4 +107,33 @@ test('a prepared link carries the words unchanged and is safe inside a chat answ
   assert.doesNotMatch(link, /[()\s]/)
   assert.equal(decodeURIComponent(link.split('#merken=')[1]), 'https://a.example.com/x_(y)?a=1&b=2\nSüss (wirklich) & gut')
   assert.throws(() => entryLink('https://app.example/', {}), /Invalid/)
+})
+
+test('videos with the same title stay apart and each keeps its own words', async () => {
+  const { db, client } = await setup()
+  try {
+    const V = n => `00000000-0000-4000-8000-0000000002${n}`
+    for (const [n, owner, said] of [[10, A, 'Lavendel trocknen'], [11, A, 'Lavendel schneiden'], [12, B, 'Lavendel giessen']]) {
+      await db.query('insert into kv_videos(id,user_id,url,title) values($1,$2,$3,$4)', [V(n), owner, `https://youtu.be/${n}`, 'Garten'])
+      await db.query('insert into kv_video_segments(video_id,user_id,text,start_time) values($1,$2,$3,0)', [V(n), owner, said])
+    }
+    const found = await looseSearch(client(A), A, 'Lavendel Garten')
+    assert.deepEqual(found.results.map(r => [r.type, r.id, r.spoken, r.mine]).sort(), [['video', V(10), 'Lavendel trocknen', true], ['video', V(11), 'Lavendel schneiden', true], ['video', V(12), 'Lavendel giessen', false]])
+    assert.ok(found.results.every(r => r.match === 'alle Wörter'))
+  } finally { await db.close() }
+})
+
+test('the full text of an entry comes complete, and nothing of strangers', async () => {
+  const { db, client } = await setup()
+  try {
+    const video = A.replace(/1$/, '7')
+    for (let i = 0; i < 230; i++) await db.query('insert into kv_video_segments(video_id,user_id,text,start_time) values($1,$2,$3,$4)', [video, A, `Satz ${i}.`, 10 + i])
+    const { text, url } = await wholeEntry(client(A), 'video', video)
+    assert.equal(url, 'https://youtu.be/a')
+    for (const part of ['Satz 0.', 'Satz 99.', 'Satz 100.', 'Satz 229.']) assert.equal(text.split(part).length, 2, part)
+    const { rows: [mine] } = await db.query(`update kv_links set main_text=$1 where user_id='${A}' returning id`, [`${'x'.repeat(60000)}ENDE`])
+    assert.match((await wholeEntry(client(A), 'link', mine.id)).text, /ENDE$/)
+    const { rows: [strange] } = await db.query(`select id from kv_links where user_id='${C}'`)
+    assert.equal(await wholeEntry(client(A), 'link', strange.id), null)
+  } finally { await db.close() }
 })
