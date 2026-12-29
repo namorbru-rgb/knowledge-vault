@@ -452,6 +452,25 @@ test('every tile has a picture: the real one uncropped, otherwise a cover that f
   await shot(page, 'wissen-bilder')
 })
 
+test('a picture that is still being drawn appears by itself, long titles get four lines', async ({ page }) => {
+  await page.clock.install()
+  const state = world()
+  state.items = [{ type: 'link', id: id(60), title: 'Lea: Unglaublich! Eine Kamera kann echte Gegenstände gleichzeitig verfolgen und sie als Modell nachbauen, ganz ohne Studio und ohne besondere Ausrüstung', url: 'https://x.com/beispielkonto/status/2122778563829174468', live_picture: true, excerpt: null, preview_path: null, topics: [], created_at: '2026-12-29T06:36:00Z', mine: true, owner_name: 'Mara' }]
+  let asked = 0
+  await backend(page, (path, method, body, url) => {
+    if (path !== '/functions/v1/knowledge-inbox') return state.answer(path, method, body, url)
+    return { results: [++asked > 1 ? { id: id(60), picture: 'https://bilder.example.com/neu' } : { id: id(60), picture: null, soon: true }] }
+  })
+  await page.route('https://bilder.example.com/**', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000"><rect width="800" height="1000" fill="#a87"/></svg>' }))
+  await login(page)
+  await expect(page.locator('.tile .cover')).toBeVisible()
+  const lines = await page.locator('.tile h3').evaluate(title => Math.round(title.clientHeight / parseFloat(getComputedStyle(title).lineHeight)))
+  expect(lines).toBe(4)
+  await page.clock.fastForward(22_000)
+  await expect(page.locator('.tile img')).toBeVisible()
+  expect(asked).toBe(2)
+})
+
 test('pictures that arrive late do not move what is being read', async ({ page }) => {
   const state = world()
   state.items = Array.from({ length: 24 }, (_, n) => ({ type: 'link', id: id(30 + n), title: `Seite ${n}`, url: `https://seite${n}.example.com/`, live_picture: true, excerpt: null, preview_path: null, topics: [], created_at: '2026-12-28T10:00:00Z', mine: true, owner_name: 'Mara' }))

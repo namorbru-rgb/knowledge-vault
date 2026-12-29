@@ -57,12 +57,18 @@ const KEY = 'kv.previewUrls.4' // Neue Nummer: sucht Bilder nochmals, die frühe
 const DAY = 86400
 let known
 function urls() {
-  if (!known) try { known = JSON.parse(localStorage.getItem(KEY)) || {} } catch { known = {} }
+  if (!known) {
+    try { known = JSON.parse(localStorage.getItem(KEY)) || {} } catch { known = {} }
+    // Beim Start nochmals nach allem suchen, was letztes Mal kein Bild hatte.
+    for (const [path, entry] of Object.entries(known)) if (!entry?.url) delete known[path]
+  }
   const now = Date.now()
   for (const [path, entry] of Object.entries(known)) if (!(entry?.until > now)) delete known[path]
   return known
 }
 export function forgetPicture(key) { if (urls()[key]?.url) { delete known[key]; try { localStorage.setItem(KEY, JSON.stringify(known)) } catch {} } }
+/** Das Bild wird gerade gezeichnet. */
+export const stillDrawing = key => !!known?.[key]?.soon
 export function forgetPictures() { forgetShapes(); known = {}; try { localStorage.removeItem(KEY) } catch {} }
 /** Woher das Bild eines Eintrags kommt; null, wenn es keines gibt. */
 export const pictureKey = item => item.preview_path || (item.type === 'photo' && item.mine ? `photo:${item.id}` : item.live_picture ? `live:${item.id}` : null)
@@ -74,7 +80,7 @@ export async function pictures(keys, onPart) {
   const cache = urls()
   const wanted = [...new Set(keys.filter(Boolean))]
   const result = () => Object.fromEntries(wanted.filter(key => cache[key]?.url).map(key => [key, cache[key].url]))
-  const store = (key, url, seconds) => { cache[key] = { url, until: Date.now() + seconds * 1000 } }
+  const store = (key, url, seconds, soon) => { cache[key] = { url, until: Date.now() + seconds * 1000, ...(soon && { soon }) } }
   const fetchPart = (part, work) => {
     const job = work(part).catch(() => {}).then(() => { part.forEach(key => waiting.delete(key)); try { localStorage.setItem(KEY, JSON.stringify(cache)) } catch {} })
     part.forEach(key => waiting.set(key, job))
@@ -93,7 +99,7 @@ export async function pictures(keys, onPart) {
   for (let i = 0; i < live.length; i += 8) fetchPart(live.slice(i, i + 8), async part => {
     const { data } = await loadPreview(part.map(key => key.slice(5)))
     // Ohne Bild (z. B. nur nach Anmeldung sichtbar) erst in einer Stunde wieder versuchen; eben Geteiltes wird noch gezeichnet.
-    for (const row of data?.results || []) store(`live:${row.id}`, row.picture || '', row.picture ? lasts(row.picture) : row.soon ? 20 : 3600)
+    for (const row of data?.results || []) store(`live:${row.id}`, row.picture || '', row.picture ? lasts(row.picture) : row.soon ? 20 : 3600, !row.picture && row.soon)
   })
   const jobs = new Set(wanted.map(key => waiting.get(key)).filter(Boolean))
   if (onPart) { onPart(result()); jobs.forEach(job => job.then(() => onPart(result()))) }
