@@ -81,7 +81,7 @@ async function contentOf(row: Row) {
 const file = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
 const how = (upsert: boolean) => ({ contentType: 'application/json', upsert })
 const pathOf = (id: string, state: string) => `${FOLDER}/${id}.${state}`
-async function keep(id: string, result: { level: string }) {
+async function keep(id: string, result: { level: string; [more: string]: unknown }) {
   const { error } = await store.upload(pathOf(id, result.level), file({ ...result, checked_at: new Date().toISOString() }), how(true))
   if (error) throw error
   await store.remove(['run', 'failed', ...LEVELS].filter(state => state !== result.level).map(state => pathOf(id, state)))
@@ -131,7 +131,7 @@ async function nextEntry(owners: string[]) {
     if ((await store.upload(pathOf(id, 'run'), file({}), how(false))).error) continue
     const { content } = await contentOf(row)
     if (content) return { id, prompt: nightPrompt(content), schema: NIGHT_SCHEMA, open: open.length }
-    await keep(id, { level: 'unread', claims: [], fazit: '' } as { level: string })
+    await keep(id, { level: 'unread', claims: [], fazit: '' })
   }
   return { id: null, open: open.length }
 }
@@ -146,7 +146,7 @@ async function night(user: string, input: { action: string; id?: unknown; answer
     const result = await judgeNight(input.answer, input.opened)
     if (result) {
       const { heard, titleOnly } = await contentOf(row)
-      await keep(row.id, { ...result, heard, titleOnly, by: 'night' } as { level: string })
+      await keep(row.id, { ...result, heard, titleOnly, by: 'night' })
       return { body: { level: result.level } }
     }
   }
