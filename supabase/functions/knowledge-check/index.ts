@@ -16,6 +16,8 @@ const origins = new Set(['https://namorbru-rgb.github.io', 'http://localhost:517
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** Checks a day that people and new entries may start together; `bulk` does not count. */
 const DAILY = 60, STARTS = 'fact-check-starts'
+/** Holds a file since the nightly run saved its first result. From then on it takes the new entries too, without the paid search. */
+const NIGHT = 'fact-check-night'
 type Row = { id: string; user_id: string; url: string; title: string | null; description: string | null; summary?: string | null; main_text?: string | null; created_at: string; transcript_status?: string; video: boolean }
 type State = { state: string; at: number }
 
@@ -147,6 +149,7 @@ async function night(user: string, input: { action: string; id?: unknown; answer
     if (result) {
       const { heard, titleOnly } = await contentOf(row)
       await keep(row.id, { ...result, heard, titleOnly, by: 'night' })
+      await store.upload(`${NIGHT}/on`, file({}), how(true))
       return { body: { level: result.level } }
     }
   }
@@ -154,8 +157,10 @@ async function night(user: string, input: { action: string; id?: unknown; answer
   await store.remove([pathOf(row.id, 'run')])
   return { body: { level: null } }
 }
-/** New entries. */
+/** New entries with the paid search, until the nightly run has taken over. */
 async function checkNew(owners: string[], all: Map<string, State>) {
+  const { data: taken, error } = await store.list(NIGHT, { limit: 1 })
+  if (error || taken.length) return
   const since = new Date(Date.now() - 3 * 86400_000).toISOString()
   const found = await Promise.all(['kv_videos', 'kv_links'].map(table => service.from(table).select('id').in('user_id', owners).gte('created_at', since).order('created_at', { ascending: false }).limit(500)))
   const open = found.flatMap(result => (result.data || []).map(row => row.id)).filter(id => due(all.get(id))).slice(0, 200)

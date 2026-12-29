@@ -134,7 +134,8 @@ needs her chosen address. Children remain profiles under a caregiver, without lo
   runs `codex exec` with web search only and hands the answer to `save`. The function decides: a verdict counts only if the cited
   page exists (or the site refuses servers and the run had it open). The key lies as `check:<SHA-256>` in `kv_api_keys`; it reads
   only unchecked entries of Wissen that its owner may see and writes only results. When the subscription is used up, the run
-  stops and goes on the next night. Off: `systemctl disable --now family-hub-fact-check.timer` or delete the row.
+  stops and goes on the next night. After its first result (`fact-check-night/on`) the paid check of new entries at app start
+  ends for good; only «Jetzt prüfen» still uses it. Off: `systemctl disable --now family-hub-fact-check.timer` or delete the row.
   Sign in again: `codex login --device-auth` as `family-hub-check` with the `CODEX_HOME` from the service file.
 - Own links and videos can be moved to another member of the family (`move.mjs`, action `move`): the rows, transcript
   lines, drawn picture and kept translations change their owner; date, title, text and note stay. All own entries for the same
