@@ -1,0 +1,9 @@
+[Unit]
+Description=Family Hub: Fake-Check jede Nacht
+
+[Timer]
+OnCalendar=*-*-* 02:10:00 Europe/Zurich
+Persistent=true
+
+[Install]
+WantedBy=timers.target

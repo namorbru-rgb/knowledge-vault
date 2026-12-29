@@ -2,9 +2,11 @@
 //   levels  personal session – bars of all visible entries; checks new ones in the background
 //   detail  personal session – claims, verdicts and sources of one visible entry
 //   check   personal session – check one visible entry now
+//   next    nightly run      – the next unchecked entry as a ready question (key in x-fact-check-key)
+//   save    nightly run      – its answer; `release` gives an entry back, with `failed` for a day's pause
 //   bulk    cron secret      – check the given entries (`dry` only tells, `force` checks again)
 import { createClient } from 'npm:@supabase/supabase-js@2.117.3'
-import { check, due, FOLDER, LEVELS, material, ownersFor, readPost, states, xPostId } from './check.mjs'
+import { check, due, FOLDER, judgeNight, LEVELS, material, NIGHT_SCHEMA, nightPrompt, ownersFor, readPost, states, xPostId } from './check.mjs'
 
 const base = Deno.env.get('SUPABASE_URL')!
 const service = createClient(base, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } })
@@ -14,6 +16,8 @@ const origins = new Set(['https://namorbru-rgb.github.io', 'http://localhost:517
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** Checks a day that people and new entries may start together; `bulk` does not count. */
 const DAILY = 60, STARTS = 'fact-check-starts'
+/** Holds a file since the nightly run saved its first result. From then on it takes the new entries too, without the paid search. */
+const NIGHT = 'fact-check-night'
 type Row = { id: string; user_id: string; url: string; title: string | null; description: string | null; summary?: string | null; main_text?: string | null; created_at: string; transcript_status?: string; video: boolean }
 type State = { state: string; at: number }
 
@@ -78,17 +82,21 @@ async function contentOf(row: Row) {
 }
 const file = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
 const how = (upsert: boolean) => ({ contentType: 'application/json', upsert })
+const pathOf = (id: string, state: string) => `${FOLDER}/${id}.${state}`
+async function keep(id: string, result: { level: string; [more: string]: unknown }) {
+  const { error } = await store.upload(pathOf(id, result.level), file({ ...result, checked_at: new Date().toISOString() }), how(true))
+  if (error) throw error
+  await store.remove(['run', 'failed', ...LEVELS].filter(state => state !== result.level).map(state => pathOf(id, state)))
+}
 /** Checks one entry and keeps the result. The claim comes first, so nothing is paid twice. */
 async function run(row: Row, before?: State) {
-  const path = (state: string) => `${FOLDER}/${row.id}.${state}`
+  const path = (state: string) => pathOf(row.id, state)
   if (before?.state === 'run') await store.remove([path('run')])
   if ((await store.upload(path('run'), file({}), how(false))).error) return { id: row.id, status: 'busy' }
   try {
     const { content, heard, titleOnly } = await contentOf(row)
     const result = await check(content, { key })
-    const { error } = await store.upload(path(result.level), file({ ...result, heard, titleOnly, checked_at: new Date().toISOString() }), how(true))
-    if (error) throw error
-    await store.remove(['run', 'failed', ...LEVELS].filter(state => state !== result.level).map(path))
+    await keep(row.id, { ...result, heard, titleOnly })
     return { id: row.id, status: 'checked', title: row.title, ...result, heard, titleOnly }
   } catch (problem) {
     await store.upload(path('failed'), file({}), how(true))
@@ -102,16 +110,62 @@ async function allowed(id: string) {
   const { data, error } = await store.list(STARTS, { limit: DAILY + 1, sortBy: { column: 'created_at', order: 'desc' } })
   return !error && data.filter(entry => Date.now() - Date.parse(entry.created_at || '') < 86400_000).length <= DAILY
 }
-/** New entries, once their title and transcript had time to arrive. */
+/** Title and transcript had time to arrive. */
+const settled = (row: { created_at: string; transcript_status?: string }, video: boolean) => {
+  const age = Date.now() - Date.parse(row.created_at)
+  return age > 300_000 && (!video || ['done', 'error'].includes(row.transcript_status || '') || age > 6 * 3600_000)
+}
+/** The newest unchecked entry, claimed for the nightly run. Entries without readable text are settled here. */
+async function nextEntry(owners: string[]) {
+  const all = await known(), open: { id: string; created_at: string }[] = []
+  for (const [table, columns] of [['kv_videos', 'id,created_at,transcript_status'], ['kv_links', 'id,created_at']]) for (let from = 0; ; from += 1000) {
+    const { data, error } = await service.from(table).select(columns).in('user_id', owners).order('id').range(from, from + 999)
+    if (error) throw error
+    const rows = data as unknown as { id: string; created_at: string; transcript_status?: string }[]
+    open.push(...rows.filter(row => due(all.get(row.id)) && settled(row, table === 'kv_videos')))
+    if (rows.length < 1000) break
+  }
+  open.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+  for (const { id } of open.slice(0, 25)) {
+    const [row] = await read([id], owners)
+    if (!row) continue
+    if (all.has(id)) await store.remove([pathOf(id, 'run'), pathOf(id, 'failed')])
+    if ((await store.upload(pathOf(id, 'run'), file({}), how(false))).error) continue
+    const { content } = await contentOf(row)
+    if (content) return { id, prompt: nightPrompt(content), schema: NIGHT_SCHEMA, open: open.length }
+    await keep(id, { level: 'unread', claims: [], fazit: '' })
+  }
+  return { id: null, open: open.length }
+}
+async function night(user: string, input: { action: string; id?: unknown; answer?: unknown; opened?: unknown; failed?: unknown }) {
+  const owners = await visibleOwners(user)
+  if (input.action === 'next') return { body: await nextEntry(owners) }
+  if (typeof input.id !== 'string' || !uuid.test(input.id)) return { status: 400, body: { error: 'Invalid selection' } }
+  const [row] = await read([input.id], owners)
+  // Only an entry that was handed out takes an answer.
+  if (!row || (await known()).get(row.id)?.state !== 'run') return { status: 409, body: { error: 'Not claimed' } }
+  if (input.action === 'save') {
+    const result = await judgeNight(input.answer, input.opened)
+    if (result) {
+      const { heard, titleOnly } = await contentOf(row)
+      await keep(row.id, { ...result, heard, titleOnly, by: 'night' })
+      await store.upload(`${NIGHT}/on`, file({}), how(true))
+      return { body: { level: result.level } }
+    }
+  }
+  if (input.action === 'save' || input.failed === true) await store.upload(pathOf(row.id, 'failed'), file({}), how(true))
+  await store.remove([pathOf(row.id, 'run')])
+  return { body: { level: null } }
+}
+/** New entries with the paid search, until the nightly run has taken over. */
 async function checkNew(owners: string[], all: Map<string, State>) {
+  const { data: taken, error } = await store.list(NIGHT, { limit: 1 })
+  if (error || taken.length) return
   const since = new Date(Date.now() - 3 * 86400_000).toISOString()
   const found = await Promise.all(['kv_videos', 'kv_links'].map(table => service.from(table).select('id').in('user_id', owners).gte('created_at', since).order('created_at', { ascending: false }).limit(500)))
   const open = found.flatMap(result => (result.data || []).map(row => row.id)).filter(id => due(all.get(id))).slice(0, 200)
   if (!open.length) return
-  const ready = (await read(open, owners)).filter(row => {
-    const age = Date.now() - Date.parse(row.created_at)
-    return age > 300_000 && (!row.video || ['done', 'error'].includes(row.transcript_status || '') || age > 6 * 3600_000)
-  })
+  const ready = (await read(open, owners)).filter(row => settled(row, row.video))
   await Promise.all(ready.slice(0, 4).map(async row => { if (await allowed(row.id)) await run(row, all.get(row.id)) }))
 }
 
@@ -127,8 +181,18 @@ Deno.serve(async req => {
   if (req.method !== 'POST' || (origin && !origins.has(origin))) return reply({ error: 'Forbidden' }, 403)
   try {
     const raw = await req.text()
-    if (raw.length > 5000) return reply({ error: 'Too large' }, 413)
+    const nightKey = req.headers.get('x-fact-check-key')
+    if (raw.length > (nightKey ? 40_000 : 5000)) return reply({ error: 'Too large' }, 413)
     const input = JSON.parse(raw)
+    if (nightKey) {
+      // Kept as `check:<SHA-256>`: no other door of the hub knows this key, and it opens nothing but this.
+      const { data: holder, error } = await service.from('kv_api_keys').select('user_id').eq('key_hash', `check:${await sha256(nightKey)}`).maybeSingle()
+      if (error) throw error
+      if (!holder) return reply({ error: 'Unauthorized' }, 401)
+      if (!['next', 'save', 'release'].includes(input.action)) return reply({ error: 'Unknown action' }, 400)
+      const { body, status } = await night(holder.user_id, input) as { body: unknown; status?: number }
+      return reply(body, status)
+    }
     if (input.action === 'bulk') {
       const { data: secrets, error } = await service.rpc('fh_push_runtime')
       const given = req.headers.get('x-cron-token')
