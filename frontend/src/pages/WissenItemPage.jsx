@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import HubIcon from '../components/HubIcon'
 import Highlight, { words } from '../components/Highlight'
-import { splitOriginal } from '../lib/original'
+import { splitOriginal, splitSpeech } from '../lib/original'
 import { TOPICS, change, forget, library, libraryChanged, photoUrl, pictureKey, pictures, savedOn, sourceName, titleOf, topicHue } from '../lib/library'
 import { transcriptMessage } from '../lib/transcriptStatus'
 
@@ -72,7 +72,9 @@ export default function WissenItemPage() {
     catch { setError('Löschen hat nicht geklappt. Bitte nochmals versuchen.') }
   }
 
-  const transcript = useMemo(() => paragraphs(item?.segments || []), [item?.segments])
+  const speech = useMemo(() => splitSpeech(item?.segments), [item?.segments])
+  const transcript = useMemo(() => paragraphs(speech.german), [speech])
+  const spokenOriginal = useMemo(() => paragraphs(speech.original), [speech])
   const wanted = words(query)
   const fold = text => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   const hitIndex = wanted.length ? transcript.findIndex(text => wanted.some(word => fold(text).includes(word))) : -1
@@ -114,6 +116,7 @@ export default function WissenItemPage() {
       {transcript.length ? <>
         <div className="reading">{(long ? transcript.slice(0, 2) : transcript).map((text, i) => <p key={i}><Highlight text={text} query={query} /></p>)}</div>
         {long && <button className="hub-secondary-button mt-3" onClick={() => setOpen(true)}>Ganzen Text zeigen</button>}
+        {speech.language && <details className="hub-more" open={(wanted.length > 0 && hitIndex < 0 && spokenOriginal.some(text => wanted.some(word => fold(text).includes(word)))) || undefined}><summary>Gesprochen auf {speech.language}</summary><div className="reading mt-3">{spokenOriginal.map((text, i) => <p key={i}><Highlight text={text} query={query} /></p>)}</div></details>}
       </> : <p className="text-muted">{transcriptMessage(item)}</p>}
     </section>}
     {type === 'link' && item.main_text && <details className="hub-more"><summary>Text der Seite lesen</summary><div className="reading whitespace-pre-line mt-3"><Highlight text={item.main_text} query={query} /></div></details>}

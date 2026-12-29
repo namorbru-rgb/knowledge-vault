@@ -3,6 +3,7 @@
 export const MODEL = 'google/gemini-3.8-flash'
 /** Also read by the app (frontend/src/lib/original.js). */
 const MARK = /\n*— Original \(([^)\n]{2,40})\) —\n/
+export const mark = language => `\n\n— Original (${language}) —\n`
 
 const COUNTS = /^[^|]*(aufrufe|views|reaktionen|reactions)[^|]*\|\s*/i
 const GERMAN = new Set('und der das ist nicht mit für ein eine einen einer dein deine deinen ich wir ihr sie auf im zum zur von vom wie aus bei nur mehr wenn dann auch noch dich dir mich mir sich haben wird werden kann oder aber durch über nach gegen ohne schon sehr diese dieser dieses warum einfach hier zu den dem'.split(' '))
@@ -62,11 +63,11 @@ export async function translate(row, { key, fetcher = fetch }) {
   const answer = await response.json(), patch = readTranslation(row, answer?.choices?.[0]?.message?.content)
   return patch ? { patch, cost: answer.usage?.cost ?? null } : { failed: 502, cost: answer.usage?.cost ?? null }
 }
-function mark(text) { let a = 7, b = 11; for (const c of text) { a = (a * 31 + c.codePointAt(0)) >>> 0; b = (b * 131 + c.codePointAt(0)) >>> 0 } return a.toString(16) + b.toString(16) }
+function digest(text) { let a = 7, b = 11; for (const c of text) { a = (a * 31 + c.codePointAt(0)) >>> 0; b = (b * 131 + c.codePointAt(0)) >>> 0 } return a.toString(16) + b.toString(16) }
 /** Translates one wording of an entry once. The result is kept, because the workers may write the
  *  original back later; then it is applied again for free. At most `most` paid translations a day per person. */
 export async function translateOnce(store, row, work, most = 100) {
-  const folder = `${row.user_id}/translations`, path = `${folder}/${row.id}-${mark(`${row.title}\n${shownText(row).text}`)}`
+  const folder = `${row.user_id}/translations`, path = `${folder}/${row.id}-${digest(`${row.title}\n${shownText(row).text}`)}`
   const file = value => new TextEncoder().encode(JSON.stringify(value)), how = upsert => ({ contentType: 'application/json', upsert })
   const claim = async () => !(await store.upload(path, file({ open: Date.now() }), how(false))).error
   if (!await claim()) {

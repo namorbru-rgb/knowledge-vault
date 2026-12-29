@@ -508,10 +508,12 @@ test('the app also works before the library migration is installed', async ({ pa
   await backend(page, (path, method, body, url) => {
     if (/\/rpc\/kv_(library|find_url)/.test(path)) return { missing: true }
     if (path === '/rest/v1/rpc/fh_knowledge_feed') return body.p_offset ? [] : rows
-    if (path === '/rest/v1/rpc/kv_full_text_search') return { results: body.p_query === 'Wärme' ? [{ type: 'video_segment', id: id(90), video_id: id(5), start_time: 3, content: 'Da hilft Wärme am Abend' }] : [], has_more: false }
+    if (path === '/rest/v1/rpc/kv_full_text_search') return { results: [], has_more: false }
+    if (path === '/functions/v1/knowledge-inbox' && body.action === 'heard') return { videos: body.query === 'Wärme' ? { [id(5)]: { words: ['warme'], start: 3, text: 'Da hilft Wärme am Abend\n\n— Original (Französisch) —\nLa chaleur aide le soir' } } : body.query === 'schulter abend' ? { [id(5)]: { words: ['abend'], start: 3, text: 'Da hilft Wärme am Abend' } } : {} }
+    if (path === '/functions/v1/knowledge-inbox' && body.action === 'transcript') return { transcript_status: 'done', segments: [{ start_time: 0, text: 'Guten Tag.' }] }
     if (path === '/functions/v1/knowledge-inbox') { asked.push(...body.ids); return { results: body.ids.map(i => ({ id: i, picture: i === id(5) ? null : `https://synthetic.supabase.co/picture/${i}` })) } }
     if (path.startsWith('/picture/')) return { type: 'image/svg+xml', file: picture(state.items.find(i => path.endsWith(i.id)).colors) }
-    if (path === '/rest/v1/kv_videos' && method === 'GET') return { id: id(0), title: 'x', description: 'Zutaten und Anleitung', notes: null, transcript_status: 'done', segments: [{ start_time: 4, text: 'Dann backen.' }, { start_time: 0, text: 'Zuerst mischen.' }] }
+    if (path === '/rest/v1/kv_videos' && method === 'GET') return { id: id(0), title: 'x', description: 'Zutaten und Anleitung', notes: null, transcript_status: 'done', segments: [{ start_time: 4, text: 'Dann backen.\n\n— Original (Englisch) —\nThen bake.' }, { start_time: 0, text: 'Zuerst mischen.\n\n— Original (Englisch) —\nMix first.' }] }
     return state.answer(path, method, body, url)
   })
   await login(page)
@@ -524,10 +526,14 @@ test('the app also works before the library migration is installed', async ({ pa
   await expect(page.locator('.tile')).toHaveCount(1)
   await page.getByLabel('Wissen durchsuchen').fill('Wärme')
   await expect(page.locator('mark')).toHaveText('Wärme')
+  await expect(page.locator('.tile-spoken')).toHaveText('Im Video gesagt: «Da hilft Wärme am Abend»')
   await page.getByLabel('Wissen durchsuchen').fill('')
   await expect(page.locator('.tile')).toHaveCount(8)
   await openDetails(page, page.locator('.tile', { hasText: 'Kartoffelbrot' }))
-  await expect(page.locator('.reading').last()).toHaveText('Zuerst mischen. Dann backen.')
+  await expect(page.getByText('Zuerst mischen. Dann backen.')).toBeVisible()
+  await expect(page.getByText('Mix first. Then bake.')).toBeHidden()
+  await page.getByText('Gesprochen auf Englisch').click()
+  await expect(page.getByText('Mix first. Then bake.')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Themen' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Zurück' }).click()
   const who = page.getByRole('group', { name: 'Wessen Wissen' })

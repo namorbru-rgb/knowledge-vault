@@ -114,7 +114,13 @@ needs her chosen address. Children remain profiles under a caregiver, without lo
   `— Original (Sprache) —`, so search and assistants still find it; the app folds it away (`lib/original.js`).
   Shared links are translated at once and looked at again for three days whenever the app asks for pictures, because
   the workers write titles later. Results are kept in `kv-media` at `<owner>/translations`, at most 100 a day per
-  person; `{"action":"translate","ids":[…]}` with the cron secret does older ones. Transcripts stay as spoken.
+  person; `{"action":"translate","ids":[…]}` with the cron secret does older ones.
+- Transcripts (`speech.mjs`) are translated line by line, so times stay right; the original stays below each line. Roman's
+  choice is Qwen through the Orchester access (`orchester_qwen_key`, `llm.dxb.ch`), which only gets the title and the
+  spoken words of public videos. No usable answer: the usual OpenRouter model does it. New transcripts are picked up for
+  three days when the app starts; `{"action":"speech","ids":[…]}` does older ones, `"dry":true` only shows the result.
+- Until the library migration is installed, `heard` searches all visible transcripts and `transcript` shows those of
+  the other person's videos, under the same sharing rule as the rest of Wissen.
 - Until a picture exists, or without a title, a cover chosen by subject (`lib/cover.js`) fills the tile.
 - Preview pictures from Facebook expire, so `knowledge-inbox` stores a copy in the
   private bucket `kv-previews` (`<owner>/<type>/<entry>`). Saving fetches it at once;

@@ -8,6 +8,8 @@ export const changelog = [
     title: 'Wissen auf Deutsch',
     changes: [
       'Fremdsprachige Titel und Texte erscheinen auf Deutsch, auch bei neu geteilten Links',
+      'Auch das Gesprochene in Videos steht auf Deutsch da und wird über deutsche Wörter gefunden',
+      'Die Suche findet Gesprochenes in Romans und Katarinas Videos, auch Wortteile',
       'Das Original steht unter «Details» und bleibt über die Suche auffindbar',
     ],
   },

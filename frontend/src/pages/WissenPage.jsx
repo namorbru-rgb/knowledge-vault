@@ -1,3 +1,4 @@
+import { splitOriginal } from '../lib/original'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import HubIcon from '../components/HubIcon'
@@ -81,7 +82,7 @@ function Tile({ item, image, query, onMenu, onBroken }) {
     <div className="tile-body">
       <h3><Highlight text={title} query={query} /></h3>
       {item.type === 'note' && item.excerpt && item.excerpt.trim() !== title && !item.spoken && <p className="tile-words"><Highlight text={item.excerpt} query={query} /></p>}
-      {item.spoken && <p className="tile-spoken">Im Video gesagt: «<Highlight text={item.spoken.text} query={query} />»</p>}
+      {item.spoken && <p className="tile-spoken">Im Video gesagt: «<Highlight text={splitOriginal(item.spoken.text).text} query={query} />»</p>}
       <p className="tile-meta"><span>{date && `${date} · `}</span><span className="tile-source">{source}</span><span>{item.owner_name && ` · ${item.owner_name}`}</span></p>
     </div>
   </>
