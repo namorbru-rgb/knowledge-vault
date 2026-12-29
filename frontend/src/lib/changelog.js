@@ -5,6 +5,14 @@
 export const changelog = [
   {
     date: '2026-12-29',
+    title: 'Einträge verschieben',
+    changes: [
+      'Eigene Links und Videos lassen sich in das Wissen einer anderen Person der Familie verschieben: Karte lange drücken',
+      'Bild, Text, Transkript, Notiz und Datum gehen mit; «Rückgängig» holt den Eintrag zurück',
+    ],
+  },
+  {
+    date: '2026-12-29',
     title: 'Mehr vom Titel',
     changes: [
       'Die Titel auf den Karten haben vier Zeilen und eine etwas kleinere Schrift',

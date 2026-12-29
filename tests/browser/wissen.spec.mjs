@@ -645,3 +645,54 @@ test('the wall can be limited to one person, for browsing and searching', async 
   await expect(page.getByText('Von Tom ist hier noch nichts')).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
+
+for (const from of ['the long press', 'editing', 'the details']) test(`an own link moves to the other person from ${from} and comes back`, async ({ page }) => {
+  const state = world(), sent = []
+  let broken = from === 'editing'
+  await backend(page, (path, method, body, url) => {
+    if (path === '/functions/v1/knowledge-inbox' && ['move', 'takeback'].includes(body.action)) {
+      if (broken) { broken = false; return { refused: 'down' } }
+      sent.push(body)
+      const item = state.items.find(entry => entry.id === (body.id || id(6)))
+      Object.assign(item, body.action === 'move' ? { mine: false, owner_name: 'Tom' } : { mine: true, owner_name: 'Mara' })
+      return body.action === 'move' ? { receipt: 'synthetic.receipt', already: false } : { ok: true }
+    }
+    if (method === 'PATCH') Object.assign(state.items.find(item => url.searchParams.get('id') === `eq.${item.id}`), body)
+    return state.answer(path, method, body, url)
+  })
+  await login(page)
+  const tile = page.locator('.tile', { hasText: 'Lavendelsalbe' }), button = page.getByRole('button', { name: 'Zu Tom verschieben' })
+  await page.getByRole('group', { name: 'Wessen Wissen' }).getByRole('button', { name: 'Mara' }).click()
+  await tile.click({ button: 'right' })
+  await expect(button).toBeVisible()
+  await shot(page, 'wissen-verschieben-menue')
+  if (from === 'editing') {
+    await page.getByRole('button', { name: 'Bearbeiten' }).click()
+    await page.getByLabel('Meine Notiz').fill('Für Tom')
+    await shot(page, 'wissen-verschieben')
+    await button.click()
+    await expect(page.getByRole('alert')).toContainText('Verschieben hat nicht geklappt')
+    await expect(tile).toHaveCount(1)
+  }
+  if (from === 'the details') {
+    await page.getByRole('button', { name: 'Details' }).click()
+    await page.getByLabel('Meine Notiz').fill('Für Tom')
+  }
+  await button.click()
+  const bar = page.locator('.moved-bar')
+  await expect(bar).toContainText('Zu Tom verschoben')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(tile).toHaveCount(0)
+  // What was typed is saved before the entry leaves.
+  if (from !== 'the long press') expect(state.writes[0].body).toEqual({ notes: 'Für Tom' })
+  await shot(page, 'wissen-verschoben')
+  await bar.getByRole('button', { name: 'Rückgängig' }).click()
+  await expect(bar).toHaveCount(0)
+  await expect(tile).toHaveCount(1)
+  expect(sent).toEqual([{ action: 'move', type: 'video', id: id(6), to: other }, { action: 'takeback', receipt: 'synthetic.receipt' }])
+
+  // Notes and other people's entries stay where they are.
+  await page.locator('.tile', { hasText: 'Geschenkideen' }).click({ button: 'right' })
+  await expect(page.getByRole('button', { name: 'Details' })).toBeVisible()
+  await expect(button).toHaveCount(0)
+})

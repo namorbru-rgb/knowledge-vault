@@ -4,11 +4,14 @@
 //   translate cron secret    – put the given foreign-language entries into German
 //   speech   cron secret      – put the transcripts of the given videos into German
 //   heard, transcript  personal session – search and read what is said in the visible videos
+//   handover cron secret     – the same as move and takeback, for `from`
+//   move, takeback    personal session – hand an own entry to a family member, and undo that
 //   preview  personal session – the caller's own, just saved entries
 //   GET      sharing key      – add one link from the iPhone share sheet (write-only key)
 import { createClient } from 'npm:@supabase/supabase-js@2.117.3'
 import { capture } from './capture.mjs'
 import { claimed, density, drawPicture, isPlain, pictureTitle } from './illustrate.mjs'
+import { move, takeBack } from './move.mjs'
 import { fetchPreview, isFacebook, isPost } from './preview.mjs'
 import { heardIn, ownersFor, searchWords, speechMayBeForeign, translateSpeech, withOriginal, wordPattern } from './speech.mjs'
 import { mayBeForeign, translate, translateOnce } from './translate.mjs'
@@ -210,6 +213,14 @@ async function describe(entry: { type: string; id: string; url: string }) {
   if (entry.type === 'video' && found.picture && found.image) patch.thumbnail_url = found.image
   if (Object.keys(patch).length) await service.from(entry.type === 'video' ? 'kv_videos' : 'kv_links').update(patch).eq('id', entry.id).eq('title', entry.url)
 }
+/** Moves an entry of this person, or takes a move back. */
+async function handOver(user: string, input: Record<string, unknown>) {
+  const secret = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+  if (!input.receipt && !validIds([input.id, input.to])) return { body: { error: 'Invalid selection' }, status: 400 }
+  const made = input.receipt ? await takeBack(service, { user, receipt: input.receipt, secret })
+    : await move(service, { from: user, to: input.to as string, type: String(input.type), id: input.id as string, secret })
+  return 'refused' in made ? { body: { error: 'Refused' }, status: made.refused as number } : { body: made, status: 200 }
+}
 function runLater(work: Promise<unknown>) {
   const runtime = (globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }).EdgeRuntime
   if (runtime) runtime.waitUntil(work.catch(() => undefined))
@@ -239,10 +250,15 @@ Deno.serve(async req => {
     if (raw.length > 20000) return reply({ error: 'Too large' }, 413)
     const input = JSON.parse(raw)
 
-    if (['sweep', 'illustrate', 'translate', 'speech'].includes(input.action)) {
+    if (['sweep', 'illustrate', 'translate', 'speech', 'handover'].includes(input.action)) {
       const { data: secrets, error } = await service.rpc('fh_push_runtime')
       const given = req.headers.get('x-cron-token')
       if (error || !given || !secrets?.family_hub_cron || await sha256(given) !== await sha256(secrets.family_hub_cron)) return reply({ error: 'Unauthorized' }, 401)
+      if (input.action === 'handover') {
+        if (!validIds([input.from])) return reply({ error: 'Invalid selection' }, 400)
+        const { body, status } = await handOver(input.from, input)
+        return reply(body, status)
+      }
       if (input.action === 'illustrate') {
         if (!validIds(input.ids)) return reply({ error: 'Invalid selection' }, 400)
         const results = await illustrate(await readRows(input.ids), input)
@@ -274,7 +290,7 @@ Deno.serve(async req => {
       return reply({ processed: results.length, updated: results.filter(r => r.status === 'updated').length })
     }
 
-    if (['preview', 'heard', 'transcript'].includes(input.action)) {
+    if (['preview', 'heard', 'transcript', 'move', 'takeback'].includes(input.action)) {
       const auth = req.headers.get('authorization') || ''
       if (!auth.startsWith('Bearer ')) return reply({ error: 'Unauthorized' }, 401)
       const { data: verified, error } = await service.auth.getUser(auth.slice(7))
@@ -282,6 +298,10 @@ Deno.serve(async req => {
       const personal = createClient(base, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: auth } }, auth: { persistSession: false, autoRefreshToken: false } })
       const { data: active, error: sessionError } = await personal.rpc('fh_session_active')
       if (sessionError || !active) return reply({ error: 'Session expired' }, 401)
+      if (input.action === 'move' || input.action === 'takeback') {
+        const { body, status } = await handOver(verified.user.id, input)
+        return reply(body, status)
+      }
       if (input.action !== 'heard' && !validIds(input.ids)) return reply({ error: 'Invalid selection' }, 400)
       const owners = await visibleOwners(verified.user.id)
       if (input.action === 'heard') {

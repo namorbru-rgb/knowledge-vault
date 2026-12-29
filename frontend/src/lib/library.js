@@ -173,6 +173,29 @@ export async function forget(item) {
   if (item.preview_path) await sb.storage.from('kv-previews').remove([item.preview_path])
 }
 
+async function moving(body) {
+  const { data, error } = await sb.functions.invoke('knowledge-inbox', { body })
+  if (!error && data) return data
+  throw Object.assign(new Error(), { status: error?.context?.status })
+}
+/** Zuletzt Verschobenes, für die Leiste mit «Rückgängig» in der Bilderwand. */
+export const lastMove = { now: null }
+/** Gibt einen eigenen Link samt Bild, Text, Transkript und Datum an jemanden aus der Familie. */
+export async function handTo(item, person) {
+  const made = await moving({ action: 'move', type: item.type, id: item.id, to: person.id })
+    .catch(() => { throw new Error('Verschieben hat nicht geklappt. Bitte nochmals versuchen.') })
+  forgetPicture(pictureKey(item))
+  lastMove.now = { item, person, ...made, at: Date.now() }
+  return lastMove.now
+}
+export async function takeBack(move) {
+  await moving({ action: 'takeback', receipt: move.receipt }).catch(({ status }) => { throw new Error(
+    status === 410 ? `Zurückholen geht nur eine Stunde lang. ${move.person.name} kann den Eintrag zurückgeben.`
+      : status === 404 ? `${move.person.name} hat den Eintrag nicht mehr.` : 'Zurückholen hat nicht geklappt. Bitte nochmals versuchen.') })
+  forgetPicture(pictureKey(move.item))
+}
+export const canMove = item => item.mine && ['video', 'link'].includes(item.type)
+
 // Persönlicher Schlüssel für das Teilen vom iPhone: er kann nur hinzufügen, nie lesen.
 // Gespeichert ist nur sein Hash, mit «capture:» davor: so gilt er nie als alter Lese-Schlüssel.
 const SHARE = 'Teilen vom iPhone'
@@ -214,4 +237,4 @@ export function onLibraryReturn(fn) {
 
 /** Beim Wechsel des Kontos darf nichts vom vorherigen sichtbar bleiben. */
 export let accountEpoch = 0
-export function accountChanged() { accountEpoch += 1; forgetPictures(); waiting.clear(); before.reset() }
+export function accountChanged() { accountEpoch += 1; lastMove.now = null; forgetPictures(); waiting.clear(); before.reset() }

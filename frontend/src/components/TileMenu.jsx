@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import HubIcon from './HubIcon'
-import { change, forget, library, libraryTouched, titleOf } from '../lib/library'
+import { canMove, change, forget, handTo, library, libraryTouched, titleOf } from '../lib/library'
 
 const HOLD = 450, SLIP = 10
 /** Lange drücken, ohne das Scrollen oder das kurze Tippen zu stören. Rechtsklick und Menütaste gehen auch. */
@@ -28,7 +28,7 @@ export function useLongPress(onHold) {
 }
 
 /** Menü einer Karte: Details ansehen oder gleich hier bearbeiten. */
-export default function TileMenu({ item, query, onClose, onEdited }) {
+export default function TileMenu({ item, query, people, onClose, onEdited, onMoved }) {
   const navigate = useNavigate()
   const [form, setForm] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -55,15 +55,32 @@ export default function TileMenu({ item, query, onClose, onEdited }) {
       setForm({ ...start, start, full })
     } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
-  async function save(event) {
-    event.preventDefault()
+  /** Speichert Geändertes; liefert, was sich auf der Karte ändert. */
+  async function store() {
     const title = form.title.trim(), notes = form.notes.trim(), patch = {}
     if (title !== form.start.title.trim()) patch[item.type === 'photo' ? 'description' : 'title'] = title || (item.type === 'photo' ? null : item.url)
     if (item.type !== 'photo' && notes !== form.start.notes.trim()) patch.notes = notes || null
+    if (!Object.keys(patch).length) return null
+    await change(item, patch); libraryTouched()
+    return { title: patch.title ?? patch.description ?? (item.type === 'photo' && 'description' in patch ? '' : form.start.title) }
+  }
+  async function save(event) {
+    event.preventDefault()
     setBusy(true); setError('')
-    try { if (Object.keys(patch).length) { await change(item, patch); libraryTouched(); onEdited(item, { title: patch.title ?? patch.description ?? (item.type === 'photo' && 'description' in patch ? '' : form.start.title) }) } onClose() }
+    try { const patch = await store(); if (patch) onEdited(item, patch); onClose() }
     catch (e) { setError(e.message); setBusy(false) }
   }
+  async function hand(person) {
+    setBusy(true); setError('')
+    let saved = null
+    try {
+      saved = form && await store()
+      const move = await handTo({ ...item, ...saved }, person)
+      libraryTouched(); onMoved(move); onClose()
+    } catch (e) { if (saved) onEdited(item, saved); setError(e.message); setBusy(false) }
+  }
+  const handing = canMove(item) && people.filter(person => !person.mine).map(person =>
+    <button key={person.id} type="button" className="hub-secondary-button w-full" disabled={busy} onClick={() => hand(person)}>Zu {person.name} verschieben</button>)
   async function remove() {
     if (!window.confirm('Diesen Eintrag endgültig löschen?')) return
     setBusy(true); setError('')
@@ -82,10 +99,12 @@ export default function TileMenu({ item, query, onClose, onEdited }) {
         <label className="block font-semibold">Titel<input className="hub-input mt-1 font-normal" maxLength={300} {...field('title')} /></label>
         {item.type !== 'photo' && <label className="block font-semibold">Meine Notiz<textarea className="sheet-field mt-1 font-normal" placeholder="Was ist dir daran wichtig?" {...field('notes')} /></label>}
         <button className="hub-button w-full" disabled={busy}>Speichern</button>
+        {handing}
         <button type="button" className="hub-secondary-button w-full !text-red-700 dark:!text-red-300" disabled={busy} onClick={remove}>Löschen</button>
       </form> : <div className="space-y-2">
         <button ref={first} className="hub-secondary-button w-full" onClick={details}>Details</button>
         {item.mine && <button className="hub-secondary-button w-full" disabled={busy} onClick={edit}>Bearbeiten</button>}
+        {handing}
       </div>}
       {error && <p role="alert" className="hub-feedback-error mt-3">{error}</p>}
     </section>
