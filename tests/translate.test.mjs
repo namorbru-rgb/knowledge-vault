@@ -12,6 +12,8 @@ test('the German text comes first and the original stays below, once', () => {
   const patch = readTranslation(post, '```json\n{"language":"Französisch","title":"Lea: Wie man Brot backt","text":"Wie man Brot backt\\n\\nMehl und Wasser."}\n```')
   assert.deepEqual(patch, { title: 'Lea: Wie man Brot backt', description: 'Wie man Brot backt\n\nMehl und Wasser.\n\n— Original (Französisch) —\nLea: Comment faire du pain\n\nFarine et eau.' })
   assert.equal(mayBeForeign({ ...post, ...patch }), false)
+  // A title that says more than the text is kept in full.
+  assert.match(readTranslation(row('Bread without an oven, no kneading', 'Bread without an oven, just a pan'), '{"language":"Englisch","title":"Brot","text":"Pfanne"}').description, /no kneading\n\nBread without an oven, just a pan$/)
   // Without a text the original title is kept; a page's own summary is what the app shows.
   assert.equal(readTranslation(row('Easy bread'), '{"language":"Englisch","title":"Einfaches Brot","text":""}').description, '— Original (Englisch) —\nEasy bread')
   assert.match(readTranslation(row('Bread', 'x', { summary: 'All about bread' }), '{"language":"Englisch","title":"Brot","text":"Alles über Brot"}').summary, /^Alles über Brot\n\n— Original \(Englisch\) —\nBread\n\nAll about bread$/)
@@ -42,6 +44,12 @@ test('a wording is paid for once and applied again when the original comes back'
   assert.equal(paid, 1)
   assert.equal(await translateOnce(store, row('Cake'), async () => ({ failed: 500 })), null)
   assert.ok(await translateOnce(store, row('Cake'), work))
+  // Cut off in the middle: blocked for a moment, not for good.
+  const [last] = [...files.keys()].slice(-1)
+  files.get(last).text = JSON.stringify({ open: Date.now() - 1000 })
+  assert.equal(await translateOnce(store, row('Cake'), work), null)
+  files.get(last).text = JSON.stringify({ open: Date.now() - 700_000 })
+  assert.ok(await translateOnce(store, row('Cake'), work))
   assert.equal(await translateOnce(store, row('Soup'), work, 2), null)
-  assert.equal(paid, 2)
+  assert.equal(paid, 3)
 })

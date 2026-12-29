@@ -46,7 +46,7 @@ export function readTranslation(row, output) {
   if (!title || (before.trim() && !text)) return null
   // A post's title is its author and first line; the text then holds the rest already.
   const [, author, line] = String(row.title || '').match(/^([^:\n]{1,60}): ([\s\S]+)$/) || [null, '', String(row.title || '')]
-  const known = before && plain(before).includes(plain(line).trim().slice(0, 60))
+  const known = before.includes(line.trim())
   const original = known ? (author ? `${author}: ${before}` : before) : [row.title, before].filter(Boolean).join('\n\n')
   const own = text && text !== title ? text : ''
   return { title, [field]: `${own}${own ? '\n\n' : ''}— Original (${language}) —\n${original.trim()}` }
@@ -68,15 +68,21 @@ function mark(text) { let a = 7, b = 11; for (const c of text) { a = (a * 31 + c
 export async function translateOnce(store, row, work, most = 100) {
   const folder = `${row.user_id}/translations`, path = `${folder}/${row.id}-${mark(`${row.title}\n${shownText(row).text}`)}`
   const file = value => new TextEncoder().encode(JSON.stringify(value)), how = upsert => ({ contentType: 'application/json', upsert })
-  const { error } = await store.upload(path, file({ open: true }), how(false))
-  if (error) {
+  const claim = async () => !(await store.upload(path, file({ open: Date.now() }), how(false))).error
+  if (!await claim()) {
     const { data } = await store.download(path)
-    try { const kept = JSON.parse(await data.text()); return kept.open ? null : kept } catch { return null }
+    let kept
+    try { kept = JSON.parse(await data.text()) } catch { return null }
+    if (!kept.open) return kept
+    // Work that was cut off may start again after ten minutes.
+    if (Date.now() - kept.open < 600_000) return null
+    await store.remove([path])
+    if (!await claim()) return null
   }
   const { data, error: unknown } = await store.list(folder, { limit: most + 1, sortBy: { column: 'created_at', order: 'desc' } })
   const today = (data || []).filter(entry => Date.now() - Date.parse(entry.created_at || '') < 86400_000).length
   const made = !unknown && today <= most ? await work().catch(() => null) : null
   if (!made?.patch) { await store.remove([path]); return null }
-  await store.upload(path, file(made.patch), how(true))
+  if ((await store.upload(path, file(made.patch), how(true))).error) await store.remove([path])
   return made.patch
 }
