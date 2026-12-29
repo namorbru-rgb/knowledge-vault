@@ -121,6 +121,14 @@ needs her chosen address. Children remain profiles under a caregiver, without lo
   three days when the app starts; `{"action":"speech","ids":[…]}` does older ones, `"dry":true` only shows the result.
 - Until the library migration is installed, `heard` searches all visible transcripts and `transcript` shows those of
   the other person's videos, under the same sharing rule as the rest of Wissen.
+- Fact check (`knowledge-check`, rules in `check.mjs`, after Roman's skill «wissens-link»): one call names up to three claims, the
+  first being the message of the post; a second one looks each up on the web (OpenRouter `web_search`, Exa, social networks
+  excluded) and answers belegt, irreführend, widerlegt or nicht überprüfbar. Verdicts without a source that the search really
+  returned are dropped. The four bars are counted from the verdicts (`levelOf`), not chosen by the model. Without a claim there are no
+  bars; without any reliable source they are grey. Only the text of the saved public post leaves the project, never notes.
+- Results lie in `kv-media` at `fact-checks/<entry>.<level>`, readable only through the function under the sharing rule of Wissen, so no
+  migration is needed. When the app starts, entries of the last three days are checked by themselves (four per start, 60 a day
+  together with «Jetzt prüfen»). `{"action":"bulk","ids":[…]}` with the cron secret does older ones, `"dry":true` only shows the result.
 - Own links and videos can be moved to another member of the family (`move.mjs`, action `move`): the rows, transcript
   lines, drawn picture and kept translations change their owner; date, title, text and note stay. All own entries for the same
   link move together. Person and category belong to the mover's lists and are cleared. If the other person already has the

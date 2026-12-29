@@ -3,6 +3,7 @@ import { supabase as sb } from './supabase'
 import { api } from './api'
 import { before } from './libraryBefore'
 import { urlKey } from './urlKey'
+import { forgetLevels } from './factCheck'
 import { forgetShapes } from './pictureShape'
 
 export const TOPICS = ['Rezepte', 'Gesundheit', 'Basteln', 'Garten & Natur', 'Bewegung', 'Haut & Haare', 'Kinder', 'Haushalt', 'Seele & Schlaf', 'Geld & Recht']
@@ -237,4 +238,4 @@ export function onLibraryReturn(fn) {
 
 /** Beim Wechsel des Kontos darf nichts vom vorherigen sichtbar bleiben. */
 export let accountEpoch = 0
-export function accountChanged() { accountEpoch += 1; lastMove.now = null; forgetPictures(); waiting.clear(); before.reset() }
+export function accountChanged() { accountEpoch += 1; lastMove.now = null; forgetPictures(); forgetLevels(); waiting.clear(); before.reset() }

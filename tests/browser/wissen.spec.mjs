@@ -62,6 +62,51 @@ function world() {
   }
   return state
 }
+const checked = {
+  level: '1', heard: true, fazit: 'Dehnen kann helfen, ersetzt aber bei starken Schmerzen keine Abklärung.',
+  claims: [{ aussage: 'Drei Übungen heilen jeden Bandscheibenvorfall in einer Woche.', urteil: 'widerlegt', grund: 'Ein Bandscheibenvorfall braucht meist Wochen bis Monate.', quellen: [{ url: 'https://klinik.example.org/ruecken', titel: 'Bandscheibenvorfall: Verlauf' }] },
+    { aussage: 'Wärme entspannt verspannte Muskeln.', urteil: 'belegt', grund: 'Das ist gut untersucht.', quellen: [{ url: 'https://studie.example.org/waerme', titel: 'Wärme bei Rückenschmerzen' }] }],
+}
+test('the fake check shows bars on the wall, reasons and sources in the details, and checks on request', async ({ page }) => {
+  const state = world(), asked = []
+  await backend(page, (path, method, body, url) => {
+    if (path !== '/functions/v1/knowledge-check') return state.answer(path, method, body, url)
+    asked.push(body)
+    if (body.action === 'levels') return { levels: { [id(0)]: 'none', [id(1)]: '1', [id(3)]: '4', [id(4)]: '3', [id(5)]: 'unclear', [id(6)]: '2' } }
+    if (body.action === 'check') return { result: { ...checked, level: '2' } }
+    return { result: body.id === id(1) ? checked : body.id === id(0) ? { level: 'none', claims: [], heard: true } : null }
+  })
+  await login(page)
+  const tile = name => page.locator('.tile', { hasText: name })
+  await expect(tile('verspannte Schultern').getByRole('img', { name: 'Fake-Check: Falsch, 1 von 4 Balken' })).toBeVisible()
+  await expect(tile('Tomaten').getByRole('img', { name: 'Fake-Check: Stimmt, 4 von 4 Balken' })).toBeVisible()
+  await expect(tile('Facebook-Video vom').getByRole('img', { name: /Nicht überprüfbar/ })).toBeVisible()
+  // Nothing to check and not yet checked must not look like «false».
+  for (const name of ['Kartoffelbrot', 'Geschenkideen', 'Vorratsschrank']) await expect(tile(name).locator('.truth')).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.getByRole('button', { name: 'Verstanden' }).click()
+  await shot(page, 'fake-check-karten')
+
+  await openDetails(page, tile('verspannte Schultern'))
+  const box = page.getByRole('region', { name: 'Fake-Check' })
+  await expect(box.getByText('Dehnen kann helfen')).toBeVisible()
+  await expect(box.getByRole('link', { name: 'Bandscheibenvorfall: Verlauf' })).toHaveAttribute('href', 'https://klinik.example.org/ruecken')
+  await box.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: 'test-results/fake-check-details.png', fullPage: true, animations: 'disabled' })
+  await page.getByRole('button', { name: 'Zurück' }).click()
+
+  await openDetails(page, tile('Kartoffelbrot'))
+  await expect(box.getByText('stellt keine Behauptung auf')).toBeVisible()
+  await page.getByRole('button', { name: 'Zurück' }).click()
+
+  await openDetails(page, tile('Vorratsschrank'))
+  await box.getByRole('button', { name: 'Jetzt prüfen' }).click()
+  await expect(box.getByText('Nur teilweise wahr')).toBeVisible()
+  await page.getByRole('button', { name: 'Zurück' }).click()
+  await expect(tile('Vorratsschrank').getByRole('img', { name: /2 von 4 Balken/ })).toBeVisible()
+  expect(asked.filter(body => body.action === 'check')).toEqual([{ action: 'check', id: id(7) }])
+})
+
 /** Long press (here its desktop twin, the right click), then «Details». */
 async function openDetails(page, tile) {
   await tile.click({ button: 'right' })
