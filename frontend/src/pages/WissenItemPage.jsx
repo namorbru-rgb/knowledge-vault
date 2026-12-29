@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import HubIcon from '../components/HubIcon'
 import Highlight, { words } from '../components/Highlight'
+import { splitOriginal } from '../lib/original'
 import { TOPICS, change, forget, library, libraryChanged, photoUrl, pictureKey, pictures, savedOn, sourceName, titleOf, topicHue } from '../lib/library'
 import { transcriptMessage } from '../lib/transcriptStatus'
 
@@ -83,7 +84,9 @@ export default function WissenItemPage() {
 
   const heading = titleOf(item)
   const source = sourceName(item.url)
-  const description = item.description && item.description.trim() !== item.title?.trim() ? item.description : ''
+  const { text: german, language, original } = splitOriginal(item.description)
+  const description = german.trim() !== item.title?.trim() ? german : ''
+  const inOriginal = language && wanted.length > 0 && !wanted.some(word => fold(`${heading} ${german}`).includes(word)) && wanted.some(word => fold(original).includes(word))
   const long = transcript.length > 3 && !open
   return <article className="hub-page !max-w-2xl space-y-5">
     <div className="flex items-center gap-1">{back}<span className="text-sm text-muted">{[source, savedOn(item), !item.mine && `von ${item.owner_name}`].filter(Boolean).join(' · ')}</span></div>
@@ -98,6 +101,7 @@ export default function WissenItemPage() {
     {type !== 'note' && <h1 className="text-[23px] leading-snug font-bold break-words"><Highlight text={heading} query={query} /></h1>}
     {item.url && <a href={item.url} target="_blank" rel="noopener noreferrer" className="hub-button flex items-center justify-center">{type === 'video' ? `Video bei ${source} ansehen` : `${source} öffnen`}</a>}
     {description && <div className="reading whitespace-pre-line"><Highlight text={description} query={query} /></div>}
+    {language && <details className="hub-more" open={inOriginal || undefined}><summary>Original auf {language}</summary><div className="reading whitespace-pre-line mt-3"><Highlight text={original} query={query} /></div></details>}
 
     {type === 'photo' ? null : item.mine ? <section>
       <label htmlFor="note" className={type === 'note' ? 'sr-only' : 'font-semibold text-lg'}>{type === 'note' ? 'Notiz' : 'Meine Notiz'}</label>

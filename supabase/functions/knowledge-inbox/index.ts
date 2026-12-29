@@ -1,12 +1,14 @@
 // Wissen: saves links from the iPhone share sheet and fetches lasting previews.
 //   sweep    cron secret      – next entries without a picture, or the given ids
 //   illustrate cron secret   – draw a picture for the given entries that have none of their own
+//   translate cron secret    – put the given foreign-language entries into German
 //   preview  personal session – the caller's own, just saved entries
 //   GET      sharing key      – add one link from the iPhone share sheet (write-only key)
 import { createClient } from 'npm:@supabase/supabase-js@2.117.3'
 import { capture } from './capture.mjs'
 import { claimed, density, drawPicture, isPlain, pictureTitle } from './illustrate.mjs'
 import { fetchPreview, isFacebook, isPost } from './preview.mjs'
+import { mayBeForeign, translate, translateOnce } from './translate.mjs'
 
 const base = Deno.env.get('SUPABASE_URL')!
 const service = createClient(base, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } })
@@ -79,6 +81,8 @@ async function drawnPictures(rows: Row[], seconds: number) {
   const { data } = await service.storage.from('kv-media').createSignedUrls(rows.map(drawnPath), seconds)
   return new Map((data || []).flatMap((entry, i) => (entry.signedUrl && !entry.error ? [[rows[i].id, entry.signedUrl] as [string, string]] : [])))
 }
+/** Saved a moment ago: its picture is probably still being drawn. */
+const isNew = (row: Row) => !!row.created_at && Date.now() - Date.parse(row.created_at) < 600_000
 const titled = (row: Row, title: string | null) => ({ ...row, title: row.title && row.title !== row.url ? row.title : title })
 const needsNoLookup = (row: Row) => isPost(row.url) && !!row.title && row.title !== row.url && !PLACEHOLDER.test(row.title)
 /** Only a logo or a line of text on an empty background. A picture from a Facebook post is always content. */
@@ -108,12 +112,31 @@ async function drawNew(row: Row) {
   if (!pictureTitle(row.title)) return
   return await claimed(service.storage.from('kv-media'), row, () => draw(row))
 }
+async function saveTranslation(row: Row, patch: Record<string, string>) {
+  if (!patch.title) return false
+  // Someone may have changed the title meanwhile; then theirs stays.
+  const { data, error } = await service.from(row.video ? 'kv_videos' : 'kv_links').update(patch).eq('id', row.id).eq('title', row.title).select('id')
+  return !error && data.length > 0
+}
+const worded = (row: Row) => !!row.title && !PLACEHOLDER.test(row.title) && (row.title !== row.url || !!row.description) && mayBeForeign(row.title === row.url ? { ...row, title: '' } : row)
+async function toGerman(row: Row) {
+  if (!worded(row)) return
+  const patch = await translateOnce(service.storage.from('kv-media'), row, () => translate(row, { key: aiKey }))
+  if (patch) await saveTranslation(row, patch)
+}
+/** Recent entries of these people. The workers write titles some time after sharing, so this looks again. */
+async function translateNew(owners: string[]) {
+  const since = new Date(Date.now() - 3 * 86400_000).toISOString()
+  const found = await Promise.all(['kv_videos', 'kv_links'].map(table => service.from(table).select('id').in('user_id', owners).gte('created_at', since).order('created_at', { ascending: false }).limit(40)))
+  const ids = found.flatMap(result => (result.data || []).map(row => row.id))
+  if (ids.length) for (const row of await readRows(ids)) if (!/ · Linkarchiv · /.test(row.summary || '')) await toGerman(row).catch(() => undefined)
+}
 async function currentPictures(ids: string[], owners?: string[]) {
   const rows = await readRows(ids, owners), drawn = await drawnPictures(rows, 7 * 86400)
   return await Promise.all(rows.map(async row => {
     if (drawn.has(row.id)) return { id: row.id, picture: drawn.get(row.id)! }
     if (pictureLasts(row.thumbnail_url) > 3600) return { id: row.id, picture: row.thumbnail_url }
-    if (needsNoLookup(row)) { runLater(drawNew(row)); return { id: row.id, picture: null } }
+    if (needsNoLookup(row)) { runLater(drawNew(row)); return { id: row.id, picture: null, soon: isNew(row) } }
     const found = await fetchPreview(row.url).catch(() => null)
     const picture = found?.picture ? found.image : null
     if (found && (!found.picture || looksEmpty(row, found.picture.bytes))) runLater(drawNew(titled(row, found.title)))
@@ -126,7 +149,7 @@ async function currentPictures(ids: string[], owners?: string[]) {
       if (!row.video && !patch.title) delete patch.description
       if (Object.keys(patch).length) await service.from(row.video ? 'kv_videos' : 'kv_links').update(patch).eq('id', row.id)
     }
-    return { id: row.id, picture, title: found?.title || null }
+    return { id: row.id, picture, title: found?.title || null, soon: !picture && isNew(row) }
   }))
 }
 // Title, text and picture for an entry that was just shared.
@@ -161,7 +184,7 @@ Deno.serve(async req => {
     if (req.url.length > 8000) return say('Der Link ist zu lang.', 414)
     try {
       const { message, status, entry } = await capture(service, req.url)
-      if (entry) runLater(describe(entry))
+      if (entry) runLater(describe(entry).catch(() => undefined).then(async () => { for (const row of await readRows([entry.id])) await toGerman(row) }))
       return say(message, status)
     } catch { return say('Speichern hat nicht geklappt. Bitte nochmals versuchen.', 500) }
   }
@@ -171,7 +194,7 @@ Deno.serve(async req => {
     if (raw.length > 20000) return reply({ error: 'Too large' }, 413)
     const input = JSON.parse(raw)
 
-    if (input.action === 'sweep' || input.action === 'illustrate') {
+    if (['sweep', 'illustrate', 'translate'].includes(input.action)) {
       const { data: secrets, error } = await service.rpc('fh_push_runtime')
       const given = req.headers.get('x-cron-token')
       if (error || !given || !secrets?.family_hub_cron || await sha256(given) !== await sha256(secrets.family_hub_cron)) return reply({ error: 'Unauthorized' }, 401)
@@ -180,6 +203,16 @@ Deno.serve(async req => {
         const results = await illustrate(await readRows(input.ids), input)
         const budget = await fetch('https://openrouter.ai/api/v1/key', { headers: { Authorization: `Bearer ${aiKey}` }, signal: AbortSignal.timeout(8000) }).then(r => r.json()).catch(() => null)
         return reply({ results, left: budget?.data?.limit_remaining ?? null, resets: budget?.data?.limit_reset ?? null })
+      }
+      if (input.action === 'translate') {
+        if (!validIds(input.ids)) return reply({ error: 'Invalid selection' }, 400)
+        return reply({ results: await Promise.all((await readRows(input.ids)).map(async row => {
+          if (!worded(row)) return { id: row.id, status: 'skipped' }
+          const made = await translate(row, { key: aiKey }).catch(() => ({ failed: 0 }))
+          if (!('patch' in made)) return { id: row.id, status: 'failed', ...made }
+          const status = !made.patch.title ? 'german' : input.dry ? 'foreign' : await saveTranslation(row, made.patch) ? 'translated' : 'failed'
+          return { id: row.id, status, cost: made.cost, title: made.patch.title, was: row.title }
+        })) })
       }
       if (validIds(input.ids)) {
         try { return reply({ results: await process({ p_limit: 8, p_ids: input.ids }) }) }
@@ -201,10 +234,12 @@ Deno.serve(async req => {
       const { data: active, error: sessionError } = await personal.rpc('fh_session_active')
       if (sessionError || !active) return reply({ error: 'Session expired' }, 401)
       if (!validIds(input.ids)) return reply({ error: 'Invalid selection' }, 400)
+      const owners = await visibleOwners(verified.user.id)
+      runLater(translateNew(owners))
       try { return reply({ results: await process({ p_limit: 8, p_user: verified.user.id, p_ids: input.ids }) }) }
       catch (problem) {
         if ((problem as { code?: string })?.code !== 'PGRST202') throw problem
-        return reply({ results: await currentPictures(input.ids, await visibleOwners(verified.user.id)) })
+        return reply({ results: await currentPictures(input.ids, owners) })
       }
     }
     return reply({ error: 'Unknown action' }, 400)

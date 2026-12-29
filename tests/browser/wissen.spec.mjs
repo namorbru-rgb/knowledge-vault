@@ -379,6 +379,30 @@ test('an entry that no longer matches leaves long search results, the rest and t
   expect(await page.evaluate(() => scrollY)).toBeGreaterThan(place - 400)
 })
 
+test('a translated entry reads German, the original is folded away and still found', async ({ page }) => {
+  const state = world()
+  const text = 'Mehl und Wasser mischen.\n\n— Original (Französisch) —\nLea: Comment faire du pain\n\nFarine et eau.'
+  state.items[2] = { ...state.items[2], type: 'video', title: 'Lea: Wie man Brot backt', excerpt: text }
+  await backend(page, (path, method, body, url) => {
+    const result = state.answer(path, method, body, url)
+    return path === '/rest/v1/rpc/kv_library_item' && body.p_id === state.items[2].id ? { ...result, description: text } : result
+  })
+  await login(page)
+  const tile = page.locator('.tile', { hasText: 'Wie man Brot backt' })
+  await expect(tile).not.toContainText('Comment')
+  const details = async () => { await tile.click({ button: 'right' }); await page.getByRole('button', { name: 'Details' }).click() }
+  await details()
+  await expect(page.getByText('Mehl und Wasser mischen.')).toBeVisible()
+  await expect(page.getByText('Farine et eau.')).toBeHidden()
+  await page.getByText('Original auf Französisch').click()
+  await expect(page.getByText('Farine et eau.')).toBeVisible()
+  await page.getByRole('button', { name: 'Zurück' }).click()
+  await page.getByRole('searchbox').fill('farine')
+  await expect(page.locator('.tile')).toHaveCount(1)
+  await details()
+  await expect(page.locator('details[open]')).toContainText('Farine')
+})
+
 test('every tile has a picture: the real one uncropped, otherwise a cover that fits the subject', async ({ page }) => {
   const state = world()
   const link = (n, title, url, live) => ({ type: 'link', id: id(n), title, url, live, excerpt: `Quelle · Linkarchiv · K-1234ab${n} · Gesendet am 21.11.2026`, preview_path: null, topics: [], created_at: '2026-12-28T10:00:00Z', mine: true, owner_name: 'Mara' })
