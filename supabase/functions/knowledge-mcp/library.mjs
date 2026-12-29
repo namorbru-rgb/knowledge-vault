@@ -33,21 +33,37 @@ async function hitsFor(db, pattern, types, pages) {
   }
   return found
 }
+/** Which video each spoken passage belongs to: own ones in one go, shared ones through the function that checks the release. */
+async function videosOf(db, user, passages) {
+  const videos = new Map(), ids = [...new Set(passages.map(hit => hit.id))].slice(0, 500)
+  for (let at = 0; at < ids.length; at += 100) {
+    const { data, error } = await db.from('kv_video_segments').select('id,video_id').eq('user_id', user).in('id', ids.slice(at, at + 100))
+    if (error) throw Error('Search failed')
+    for (const row of data) videos.set(row.id, row.video_id)
+  }
+  const shared = ids.filter(id => !videos.has(id))
+  for (let at = 0; at < shared.length; at += 25) await Promise.all(shared.slice(at, at + 25).map(async id => {
+    const { data } = await db.rpc('kv_mcp_get', { p_type: 'video_segment', p_id: id, p_segment_offset: 0 })
+    if (data?.video_id) videos.set(id, data.video_id)
+  }))
+  return videos
+}
 /** Entries with any of the words, those with the most words first. What is said in a video counts for the video. */
 export async function looseSearch(db, user, query, { types = null, limit = 30, offset = 0 } = {}) {
   const words = searchTerms(query), entries = new Map()
   const main = MAIN.filter(type => !types || types.includes(type))
   const spoken = !types || types.includes('video') || types.includes('video_segment')
-  await Promise.all(words.flatMap(word => spellings(word).flatMap(pattern => [[main, 4], [spoken ? ['video_segment'] : [], 2]].map(async ([kinds, pages]) => {
-    if (!kinds.length) return
-    for (const hit of await hitsFor(db, pattern, kinds, pages)) {
-      const key = hit.type === 'video' || hit.type === 'video_segment' ? `video:${hit.title}` : `${hit.type}:${hit.id}`
-      const entry = entries.get(key) || entries.set(key, { hit, words: new Set(), spoken: null }).get(key)
-      if (hit.type === 'video_segment') entry.spoken ||= hit.snippet
-      else entry.hit = hit
-      entry.words.add(word)
-    }
-  }))))
+  const found = (await Promise.all(words.flatMap(word => spellings(word).flatMap(pattern => [[main, 4], [spoken ? ['video_segment'] : [], 2]].map(async ([kinds, pages]) =>
+    kinds.length ? (await hitsFor(db, pattern, kinds, pages)).map(hit => ({ hit, word })) : []))))).flat()
+  const videos = await videosOf(db, user, found.filter(({ hit }) => hit.type === 'video_segment').map(({ hit }) => hit))
+  for (const { hit, word } of found) {
+    const video = hit.type === 'video_segment' && videos.get(hit.id)
+    const own = video ? { type: 'video', id: video, title: hit.title, created_at: hit.created_at } : hit, key = `${own.type}:${own.id}`
+    const entry = entries.get(key) || entries.set(key, { hit: own, words: new Set(), spoken: null }).get(key)
+    if (video) entry.spoken ||= hit.snippet
+    else entry.hit = hit
+    entry.words.add(word)
+  }
   const inTitle = entry => words.filter(word => spellings(word).some(part => new RegExp(part.replace(/_/g, '.'), 'i').test(entry.hit.title || ''))).length
   const ranked = [...entries.values()].map(entry => ({ ...entry, score: entry.words.size * 10 + inTitle(entry) }))
     .sort((a, b) => b.score - a.score || String(b.hit.created_at || '').localeCompare(String(a.hit.created_at || '')))
@@ -55,7 +71,7 @@ export async function looseSearch(db, user, query, { types = null, limit = 30, o
   const own = await ownIds(db, user, page.map(entry => entry.hit))
   return {
     total: ranked.length, has_more: ranked.length > offset + limit, offset, limit,
-    results: page.map(({ hit, words: matched, spoken: said }) => ({ ...hit, ...(said && hit.type !== 'video_segment' && { spoken: said }), mine: own.has(hit.id),
+    results: page.map(({ hit, words: matched, spoken: said }) => ({ ...hit, ...(said && { spoken: said }), mine: own.has(hit.id),
       matched_words: [...matched], match: matched.size === words.length ? 'alle Wörter' : 'nur ein Teil der Wörter' })),
   }
 }
@@ -66,6 +82,30 @@ async function ownIds(db, user, hits) {
     return ids.length ? (await db.from(table).select('id').eq('user_id', user).in('id', ids)).data || [] : []
   }))
   return new Set(found.flat().map(row => row.id))
+}
+
+const FULL = 200000
+/** One entry with all its pages, for tools that ask only once. Returns null when it is not visible. */
+export async function wholeEntry(db, type, id) {
+  const read = async from => {
+    const { data, error } = await db.rpc('kv_mcp_get', { p_type: type, p_id: id, p_segment_offset: from })
+    if (error) throw Error('Read failed')
+    return data
+  }
+  const item = await read(0)
+  if (!item) return null
+  const spoken = [...(item.transcript_segments || [])]
+  for (let more = item.transcript_has_more; more && spoken.length < 5000;) {
+    const next = await read(spoken.length)
+    if (!next?.transcript_segments?.length) break
+    spoken.push(...next.transcript_segments)
+    more = next.transcript_has_more
+  }
+  const text = [item.description, item.summary, item.main_text, item.content, item.text, item.ocr_text, item.notes, spoken.map(part => part.text).join('\n')].filter(Boolean).join('\n\n')
+  return {
+    title: item.title || item.video_title || item.filename || String(item.content || '').split('\n')[0] || 'Ohne Titel', url: item.url || item.video_url || null, saved: item.created_at,
+    text: text.length > FULL ? `${text.slice(0, FULL)}\n\n[Gekürzt. Der Rest steht in get_knowledge_item.]` : text,
+  }
 }
 
 function readText(value, needed) {

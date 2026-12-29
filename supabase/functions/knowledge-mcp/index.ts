@@ -1,7 +1,7 @@
 // Knowledge Vault MCP: personal, RLS-enforced, no service role.
 // Reads own and released entries; adds links and notes to the own ones. It never deletes or replaces anything.
 import { createClient } from 'npm:@supabase/supabase-js@2.117.3';
-import {addNote,entryLink,looseSearch,NOTE_MAX,saveLink} from './library.mjs';
+import {addNote,entryLink,looseSearch,NOTE_MAX,saveLink,wholeEntry} from './library.mjs';
 const BASE=Deno.env.get('SUPABASE_URL')||'';
 const KEY=Deno.env.get('SUPABASE_ANON_KEY')||'';
 const RESOURCE=BASE+'/functions/v1/knowledge-mcp';
@@ -149,12 +149,10 @@ async function call(db:Db,user:string,name:string,args:Record<string,unknown>):P
  }
  if(name==='fetch'){
   const [type,id]=String(args.id??'').split(':');
-  const {item}=await call(db,user,'get_knowledge_item',{type,id}) as {item?:Record<string,unknown>};
-  if(!item)throw Error('Invalid id');
-  const spoken=(item.transcript_segments as {text:string}[]|undefined)?.map(s=>s.text).join('\n');
-  return {id:args.id,title:item.title||item.video_title||item.filename||String(item.content||'').split('\n')[0]||'Ohne Titel',
-   text:[item.description,item.summary,item.main_text,item.content,item.text,item.ocr_text,item.notes,spoken].filter(Boolean).join('\n\n'),
-   url:item.url||item.video_url||APP,metadata:{type,saved:item.created_at}};
+  if(!TYPES.includes(type)||!UUID.test(id||''))throw Error('Invalid id');
+  const entry=await wholeEntry(db,type,id);
+  if(!entry)throw Error('Invalid id');
+  return {id:args.id,title:entry.title,text:entry.text,url:entry.url||APP,metadata:{type,saved:entry.saved}};
  }
  if(name==='prepare_entry'){
   const link=entryLink(APP,args);
