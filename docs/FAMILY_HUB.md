@@ -129,12 +129,12 @@ needs her chosen address. Children remain profiles under a caregiver, without lo
 - Results lie in `kv-media` at `fact-checks/<entry>.<level>`, readable only through the function under the sharing rule of Wissen, so no
   migration is needed. When the app starts, entries of the last three days are checked by themselves (four per start, 60 a day
   together with «Jetzt prüfen»). `{"action":"bulk","ids":[…]}` with the cron secret does older ones, `"dry":true` only shows the result.
-- Older entries are checked at night with a ChatGPT subscription instead of the paid search (`backend/fact-check`, systemd timer on
-  srv1448003, up to 60 a night, newest first). The run has its own system user, asks `next` for one entry as a ready question,
+- Entries are checked twice a day with a ChatGPT subscription instead of the paid search (`backend/fact-check`, systemd timer on
+  srv1448003, 02:10 and 12:30, up to 40 each time, newest first). The run has its own system user, asks `next` for one entry as a ready question,
   runs `codex exec` with web search only and hands the answer to `save`. The function decides: a verdict counts only if the cited
   page exists (or the site refuses servers and the run had it open). The key lies as `check:<SHA-256>` in `kv_api_keys`; it reads
   only unchecked entries of Wissen that its owner may see and writes only results. When the subscription is used up, the run
-  stops and goes on the next night. After its first result (`fact-check-night/on`) the paid check of new entries at app start
+  stops and goes on at the next one. After its first result (`fact-check-night/on`) the paid check of new entries at app start
   ends for good; only «Jetzt prüfen» still uses it. Off: `systemctl disable --now family-hub-fact-check.timer` or delete the row.
   Sign in again: `codex login --device-auth` as `family-hub-check` with the `CODEX_HOME` from the service file.
 - Own links and videos can be moved to another member of the family (`move.mjs`, action `move`): the rows, transcript

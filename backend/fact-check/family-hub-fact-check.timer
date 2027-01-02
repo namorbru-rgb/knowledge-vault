@@ -1,8 +1,9 @@
 [Unit]
-Description=Family Hub: Fake-Check jede Nacht
+Description=Family Hub: Fake-Check zweimal täglich
 
 [Timer]
 OnCalendar=*-*-* 02:10:00 Europe/Zurich
+OnCalendar=*-*-* 12:30:00 Europe/Zurich
 Persistent=true
 
 [Install]

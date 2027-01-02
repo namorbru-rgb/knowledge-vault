@@ -37,7 +37,8 @@ export default function FactCheck({ item }) {
   }
   const { result, running } = state, rating = result && RATING[result.level]
   return <section aria-label="Fake-Check">
-    <h2 className="font-semibold text-lg mb-2">Fake-Check</h2>
+    <h2 className="font-semibold text-lg">Fake-Check</h2>
+    <p className="text-sm text-muted mb-3">Geprüft wird der Inhalt: ob die Aussagen stimmen, nicht ob {item.type === 'video' ? 'das Video' : 'der Beitrag'} echt ist.</p>
     {running ? <p className="text-muted" role="status">Wird geprüft. Das dauert ein bis zwei Minuten, du kannst die Seite verlassen.</p>
       : !result ? <button className="hub-secondary-button" onClick={start}>Jetzt prüfen</button>
         : !rating ? <p className="text-muted">Hier steckt keine Information drin, die man prüfen könnte.</p>
@@ -51,7 +52,7 @@ export default function FactCheck({ item }) {
               {claim.quellen.length > 0 && <ul className="text-sm mt-1">{claim.quellen.map(source => <li key={source.url}><a className="underline break-words inline-block py-1.5" href={source.url} target="_blank" rel="noopener noreferrer">{source.titel}</a></li>)}</ul>}
             </li> })}</ul>
           </>}
-    {result?.claims.length > 0 && (result.titleOnly || !result.heard) && <p className="text-sm text-muted mt-3">{result.titleOnly ? 'Geprüft wurde nur, was im Titel steht.' : 'Vom Video lag nur der Begleittext vor, nicht das Gesprochene.'}</p>}
+    {result?.claims.length > 0 && (result.titleOnly || item.type === 'video') && <p className="text-sm text-muted mt-3">{result.titleOnly ? 'Geprüft wurde nur, was im Titel steht.' : result.heard ? 'Grundlage sind das Gesprochene im Video und der Begleittext.' : 'Vom Video lag nur der Begleittext vor, nicht das Gesprochene.'}</p>}
     {result?.claims.length > 0 && <p className="text-sm text-muted mt-3">Von einer KI mit Websuche geprüft. Fehler sind möglich, bei Gesundheitsfragen ersetzt das keine Ärztin.</p>}
     {error && <p role="alert" className="hub-feedback-error mt-3">{error}</p>}
   </section>

@@ -90,6 +90,7 @@ test('the fake check shows bars on the wall, reasons and sources in the details,
   await openDetails(page, tile('verspannte Schultern'))
   const box = page.getByRole('region', { name: 'Fake-Check' })
   await expect(box.getByText('Dehnen kann helfen')).toBeVisible()
+  await expect(box.getByText('ob die Aussagen stimmen, nicht ob das Video echt ist')).toBeVisible()
   await expect(box.getByRole('link', { name: 'Bandscheibenvorfall: Verlauf' })).toHaveAttribute('href', 'https://klinik.example.org/ruecken')
   await box.scrollIntoViewIfNeeded()
   await page.screenshot({ path: 'test-results/fake-check-details.png', fullPage: true, animations: 'disabled' })
