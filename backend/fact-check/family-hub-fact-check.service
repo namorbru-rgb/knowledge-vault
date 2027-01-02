@@ -13,7 +13,7 @@ Environment=HOME=/var/lib/family-hub-check
 Environment=CODEX_HOME=/var/lib/family-hub-check/codex
 Environment=FACT_CHECK_URL=https://nixakeaiibzhesdwtelw.supabase.co/functions/v1/knowledge-check
 Environment=FACT_CHECK_KEY_FILE=/var/lib/family-hub-check/key
-Environment=FACT_CHECK_MAX=60
+Environment=FACT_CHECK_MAX=40
 StateDirectory=family-hub-check
 StateDirectoryMode=0700
 UMask=0077

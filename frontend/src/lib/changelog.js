@@ -4,6 +4,14 @@
 // die Version hoch.
 export const changelog = [
   {
+    date: '2027-01-02',
+    title: 'Fake-Check: worum es geht',
+    changes: [
+      'In den Details steht jetzt, dass der Inhalt geprüft wird, also ob die Aussagen stimmen, nicht ob das Video echt ist',
+      'Bei Videos steht dabei, ob das Gesprochene oder nur der Begleittext geprüft wurde',
+    ],
+  },
+  {
     date: '2026-12-29',
     title: 'Fake-Check',
     changes: [
